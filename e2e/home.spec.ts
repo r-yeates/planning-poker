@@ -58,6 +58,16 @@ test.describe('home page', () => {
   });
 });
 
+test('home page fits on one screen without scrolling', async ({ newPlayer }) => {
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 780 }]) {
+    const page = await newPlayer({ viewport });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Create Room', exact: true })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    expect(overflow, `page overflows by ${overflow}px at ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('an unknown room link shows an error', async ({ newPlayer }) => {
   const page = await newPlayer();
   await page.goto('/room/ZZZZZZ');

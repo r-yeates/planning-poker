@@ -32,7 +32,10 @@ export async function enterName(page: Page, name: string, password?: string) {
 /** Creates a room from the home page and joins it as host. Returns the room code. */
 export async function createRoom(page: Page, { name = 'Hosty', password }: { name?: string; password?: string } = {}) {
   await page.goto('/');
-  if (password) await page.getByPlaceholder('Optional security password').fill(password);
+  if (password) {
+    await page.getByRole('button', { name: 'Add a password' }).click();
+    await page.getByPlaceholder('Optional security password').fill(password);
+  }
   await page.getByRole('button', { name: 'Create Room', exact: true }).click();
   await page.waitForURL(/\/room\/[A-Z0-9]{6}$/);
   await enterName(page, name); // the creator skips the password
