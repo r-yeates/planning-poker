@@ -26,7 +26,8 @@ test.describe('voting', () => {
     await vote(host, 21);
     await reveal(host);
     await expect(participant(host, 'Guesty')).toContainText('21');
-    await expect(host.getByText('Perfect agreement! Everyone voted 21pt.')).toBeVisible();
+    await expect(host.getByText('Perfect agreement')).toBeVisible();
+    await expect(host.getByText('Suggested: 21pt')).toBeVisible();
   });
 
   test('voting is closed after the reveal', async ({ newPlayer }) => {
@@ -35,7 +36,10 @@ test.describe('voting', () => {
     await vote(host, 5);
     await reveal(host);
 
-    await card(guest, 8).click();
+    // The results replace the cards, so there is nothing left to click
+    await expect(guest.getByRole('heading', { name: 'Vote Distribution' })).toBeVisible();
+    await expect(card(guest, 8)).toHaveCount(0);
+    await guest.keyboard.press('6'); // the shortcut for 8 is ignored too
     await expect(participant(host, 'Guesty')).toContainText('5');
     await expect(participant(host, 'Guesty')).not.toContainText('8');
   });
@@ -48,10 +52,14 @@ test.describe('voting', () => {
     await reveal(host);
 
     await expect(host.getByText('3 votes')).toBeVisible();
-    await expect(host.getByText('Average', { exact: true })).toBeVisible();
-    await expect(host.getByText('4.3', { exact: true })).toBeVisible(); // (2 + 3 + 8) / 3
-    await expect(host.getByText('Median', { exact: true })).toBeVisible();
-    await expect(host.getByText(/Wide spread across 3 steps/)).toBeVisible();
+    await expect(host.getByText('Some disagreement')).toBeVisible(); // 2 of 3 on neighbouring cards
+    await expect(host.getByText('Suggested: 3pt')).toBeVisible(); // no favourite, so the middle card
+    // Each card lists who voted for it
+    await expect(host.getByRole('listitem', { name: '2pt: 1 vote, 33%, you' })).toBeVisible();
+    await expect(host.getByRole('listitem', { name: '8pt: 1 vote, 33%, Bo' })).toBeVisible();
+    // Empty cards inside the range are shown so the gap is visible
+    await expect(host.getByRole('listitem', { name: /^5pt: 0 votes/ })).toBeVisible();
+
   });
 
   test('"?" and coffee votes are reported but not averaged', async ({ newPlayer }) => {
@@ -61,17 +69,19 @@ test.describe('voting', () => {
     await vote(guests[1], '☕');
     await reveal(host);
 
-    await expect(host.getByText(/Perfect agreement! Everyone voted 5pt/)).toBeVisible();
-    await expect(host.getByText(/1 person voted “\?”/)).toBeVisible();
-    await expect(host.getByText(/1 asked for a break/)).toBeVisible();
+    await expect(host.getByText('3 votes · 1 estimate')).toBeVisible();
+    await expect(host.getByText('Suggested: 5pt')).toBeVisible();
+    await expect(host.getByRole('listitem', { name: /^\?: 1 vote/ })).toBeVisible();
+    await expect(host.getByRole('listitem', { name: /^☕: 1 vote/ })).toBeVisible();
   });
 
-  test('a reveal with nobody estimating says so', async ({ newPlayer }) => {
+  test('a reveal with nobody estimating suggests nothing', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
     await vote(host, '?');
     await vote(guest, '?');
     await reveal(host);
-    await expect(host.getByText(/Nobody gave an estimate this round/)).toBeVisible();
+    await expect(host.getByRole('listitem', { name: /^\?: 2 votes/ })).toBeVisible();
+    await expect(host.getByText(/Suggested:/)).toHaveCount(0);
   });
 
   test('the host can reveal before everyone has voted', async ({ newPlayer }) => {

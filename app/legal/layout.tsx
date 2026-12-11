@@ -3,7 +3,7 @@ import { DEFAULT_OG_IMAGE } from '@/lib/site'
 
 export const metadata: Metadata = {
   title: 'Privacy Policy & Terms of Service',
-  description: 'Read Sprintro\'s privacy policy and terms of service. Learn how we protect your data and what terms apply when using our planning poker tool.',
+  description: 'Read Sprintro\'s privacy policy and terms of service. GDPR-compliant: what data we process, why, how long we keep it and your rights.',
   robots: 'index, follow',
   openGraph: {
     title: 'Sprintro Privacy Policy & Terms',

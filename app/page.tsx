@@ -32,7 +32,7 @@ const jsonLd = {
       alternateName: [SITE_NAME, 'Scrum Poker'],
       url: SITE_URL,
       description:
-        'Free online planning poker (scrum poker) tool for agile teams. Estimate story points in real time with anonymous voting and no signup.',
+        'Free, privacy-first planning poker (scrum poker) tool for agile teams. No accounts or tracking, and rooms are deleted after use. Estimate story points in real time with anonymous voting.',
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Any',
       browserRequirements: 'Requires JavaScript',
@@ -46,6 +46,8 @@ const jsonLd = {
         'Room templates',
         'Password-protected rooms',
         'No signup required',
+        'No tracking or analytics',
+        'Rooms deleted when the team leaves',
       ],
       publisher: { '@id': `${SITE_URL}/#org` },
     },

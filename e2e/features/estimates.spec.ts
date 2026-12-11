@@ -6,14 +6,14 @@ function estimate(page: import('@playwright/test').Page, value: string | number)
 }
 
 test.describe('final estimates', () => {
-  test('suggests the most common vote and records the host’s choice', async ({ newPlayer }) => {
+  test('suggests the favourite vote and records the host’s choice', async ({ newPlayer }) => {
     const { host, guests } = await startRoom(newPlayer, ['Ana', 'Bo']);
     await vote(host, 3);
     await vote(guests[0], 5);
     await vote(guests[1], 5);
     await reveal(host);
 
-    await expect(host.getByText('Suggested: 5 (most common)')).toBeVisible();
+    await expect(host.getByText('Suggested: 5', { exact: true })).toBeVisible();
     await expect(estimate(host, 5)).toHaveAttribute('aria-checked', 'true');
     // "?" and coffee are not offered as final estimates
     await expect(estimate(host, '?')).toHaveCount(0);

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ESTIMATION_SCALES } from '@/lib/estimation-scales';
 import { SPECIAL_VOTES } from '@/lib/room-shared';
 import type { Room } from '@/lib/firebase';
-import { computeStats } from './VoteStats';
+import { computeStats } from '@/lib/vote-stats';
 
 type Estimate = number | string;
 
@@ -19,7 +19,7 @@ interface EstimateControlsProps {
 /** Shown after reveal: the host records the agreed estimate; everyone sees it once saved. */
 export default function EstimateControls({ room, isAdmin, onFinalize, onRevote, onSkip }: EstimateControlsProps) {
   const options = ESTIMATION_SCALES[room.scaleType || 'fibonacci'].values.filter((v) => !SPECIAL_VOTES.includes(v));
-  const suggested = computeStats(room)?.summary?.mostCommon ?? null;
+  const suggested = computeStats(room)?.summary?.suggested ?? null;
   const history = room.roundHistory || [];
   const recorded = room.roundRecorded ? history[history.length - 1]?.finalEstimate ?? null : null;
 
@@ -54,7 +54,7 @@ export default function EstimateControls({ room, isAdmin, onFinalize, onRevote, 
     <div aria-busy={saving} className="w-full max-w-2xl mx-auto bg-white dark:bg-[#212121] border border-slate-200 dark:border-[#303030] rounded-lg shadow p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-slate-800 dark:text-[#f1f1f1]">Final estimate</h3>
-        {suggested !== null && <span className="text-xs text-slate-500 dark:text-[#888888]">Suggested: {suggested} (most common)</span>}
+        {suggested !== null && <span className="text-xs text-slate-500 dark:text-[#888888]">Suggested: {suggested}</span>}
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Final estimate">
         {options.map((value) => (

@@ -19,10 +19,10 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Free Planning Poker & Scrum Poker Online | Sprintro",
+    default: "Private Planning Poker & Scrum Poker, Free | Sprintro",
     template: "%s | Sprintro",
   },
-  description: "Free planning poker (scrum poker) for agile teams. Estimate story points in real time with Fibonacci or T-shirt scales, anonymous voting and no signup.",
+  description: "Free, privacy-first planning poker (scrum poker) for agile teams. No accounts, no tracking, and rooms are deleted after use. Estimate story points in real time with anonymous voting.",
   applicationName: SITE_NAME,
   authors: [{ name: SITE_NAME }],
   creator: SITE_NAME,
@@ -37,13 +37,13 @@ export const metadata: Metadata = {
     type: "website",
     siteName: SITE_NAME,
     locale: "en_US",
-    title: "Free Planning Poker for Agile Teams | Sprintro",
-    description: "Real-time planning poker for scrum teams. Estimate story points together with anonymous voting. No signup, start in 30 seconds.",
+    title: "Private Planning Poker for Agile Teams | Sprintro",
+    description: "Privacy-first planning poker for scrum teams. No accounts, no tracking, and rooms are deleted after use. Start estimating in 30 seconds.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Free Planning Poker for Agile Teams | Sprintro",
-    description: "Real-time scrum poker for agile estimation. No signup required.",
+    title: "Private Planning Poker for Agile Teams | Sprintro",
+    description: "Privacy-first scrum poker. No accounts, no tracking, rooms deleted after use.",
   },
   category: "technology",
 };

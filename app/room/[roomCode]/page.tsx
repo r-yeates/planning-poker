@@ -825,9 +825,6 @@ export default function RoomPage() {
           </div>
         )}
 
-        {/* Vote Statistics */}
-        <VoteStats room={room} />
-
         {/* Alone in the room: nudge the host to invite the team */}
         {isAdmin && Object.keys(room.participants).length === 1 && !room.votesRevealed && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-900/20 p-4">
@@ -846,13 +843,17 @@ export default function RoomPage() {
           <ParticipantStrip room={room} userId={userId} now={now} />
         </div>
 
-        {/* Voting Cards */}
-        <VotingCards
-          room={room}
-          userId={userId}
-          selectedCard={selectedCard}
-          onVote={handleVote}
-        />
+        {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
+        {room.votesRevealed ? (
+          <VoteStats room={room} userId={userId ?? ''} />
+        ) : (
+          <VotingCards
+            room={room}
+            userId={userId}
+            selectedCard={selectedCard}
+            onVote={handleVote}
+          />
+        )}
 
         {/* Admin Voting Controls */}
         {isAdmin && !room.votesRevealed && (

@@ -11,14 +11,14 @@ test.describe('room accessibility and usability', () => {
     await expect(card(host, 5)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('guests are told the host reveals, and cards are dimmed after the reveal', async ({ newPlayer }) => {
+  test('guests are told the host reveals, and the results replace the cards', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
     await expect(guest.getByText('Waiting for the host to reveal votes')).toBeVisible();
     await vote(host, 3);
     await vote(guest, 5);
     await reveal(host);
-    await expect(guest.getByRole('heading', { name: 'Votes are revealed' })).toBeVisible();
-    await expect(card(guest, 8)).toHaveClass(/opacity-60/);
+    await expect(guest.getByRole('heading', { name: 'Vote Distribution' })).toBeVisible();
+    await expect(card(guest, 8)).toHaveCount(0);
   });
 
   test('the share dialog closes with Escape and returns focus to the invite button', async ({ newPlayer }) => {

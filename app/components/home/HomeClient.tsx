@@ -25,7 +25,7 @@ const ROOM_TEMPLATES: RoomTemplate[] = [
   { id: 'story-refinement', name: 'Story Refinement', scaleType: 'modified-fibonacci', autoReveal: false, anonymousVoting: false, showTooltips: true },
 ];
 
-const PERKS = ['No signup', 'Anonymous voting', 'Real-time'];
+const PERKS = ['No accounts', 'No tracking', 'Rooms auto-deleted'];
 
 const INPUT_CLASS =
   'w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#303030] bg-white dark:bg-[#181818] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#777777] focus:border-[#3b82f6] dark:focus:border-[#60a5fa] focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-900 transition-all outline-none disabled:opacity-50';
@@ -145,12 +145,12 @@ export default function HomeClient() {
           <span className="font-semibold text-lg text-slate-900 dark:text-white">Sprintro</span>
         </div>
         <div className="flex items-center gap-1">
-          <Link
+          {/* <Link
             href="/faq"
             className="px-3 py-2 text-sm font-medium text-slate-600 dark:text-[#aaaaaa] hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors"
           >
             FAQ
-          </Link>
+          </Link> */}
           <ThemeToggle />
         </div>
       </header>
@@ -161,7 +161,7 @@ export default function HomeClient() {
           {/* Pitch */}
           <div className="text-center lg:text-left">
             <h1 className="rise-in text-4xl sm:text-5xl xl:text-6xl font-black tracking-tight leading-[1.05] text-slate-900 dark:text-[#f1f1f1]">
-              Free planning poker
+              Planning Poker
               <br />
               <span className="headline-shimmer bg-gradient-to-r from-[#3b82f6] via-[#8b5cf6] to-[#06b6d4] bg-clip-text text-transparent dark:from-[#60a5fa] dark:via-[#a78bfa] dark:to-[#22d3ee]">
                 for agile teams
@@ -295,6 +295,20 @@ export default function HomeClient() {
                 {error}
               </p>
             )}
+
+            {/* Privacy promise */}
+            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-[#303030] flex items-start gap-2.5 text-xs text-slate-500 dark:text-[#888888]">
+              <svg className="w-4 h-4 mt-px shrink-0 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4" />
+              </svg>
+              <p>
+                No accounts, emails or tracking. Your room and everything in it is deleted when your team leaves.{' '}
+                <Link href="/legal" className="underline underline-offset-2 hover:text-slate-900 dark:hover:text-white">
+                  How we handle data
+                </Link>
+              </p>
+            </div>
             </div>
           </div>
         </div>
@@ -303,9 +317,7 @@ export default function HomeClient() {
       {/* Footer */}
       <footer className="relative z-10 px-5 sm:px-8 py-4 flex items-center justify-center gap-5 text-xs text-slate-500 dark:text-[#888888]">
         <span>&copy; {new Date().getFullYear()} Sprintro</span>
-        <Link href="/blog" className="hover:text-slate-900 dark:hover:text-white transition-colors">Blog</Link>
-        <Link href="/faq" className="hover:text-slate-900 dark:hover:text-white transition-colors">FAQ</Link>
-        <Link href="/legal" className="hover:text-slate-900 dark:hover:text-white transition-colors">Legal</Link>
+        <Link href="/legal" className="hover:text-slate-900 dark:hover:text-white transition-colors">Privacy &amp; Terms</Link>
       </footer>
     </div>
   );
