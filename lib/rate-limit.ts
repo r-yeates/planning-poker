@@ -25,33 +25,46 @@ export const IP_LIMITS: Record<string, number> = {
   lookup: 120, // a whole team may open the link from one office
 };
 
-const hits = new Map<string, number[]>();
+/** Wrong room passwords allowed per client and room. Per client, so one person can't lock out everyone else. */
+export const PASSWORD_FAILURE_LIMIT = 10;
+export const PASSWORD_FAILURE_WINDOW_MS = 10 * 60_000;
+
+const hits = new Map<string, { times: number[]; windowMs: number }>();
+let lastSweep = 0;
 
 export interface RateLimitResult {
   allowed: boolean;
   retryAfterSec: number;
 }
 
+/** Reports whether `key` is within `limit` per window, without recording a hit. */
+export function peekRateLimit(key: string, limit: number, now = Date.now(), windowMs = WINDOW_MS): RateLimitResult {
+  const recent = (hits.get(key)?.times ?? []).filter((t) => now - t < windowMs);
+  if (recent.length < limit) return { allowed: true, retryAfterSec: 0 };
+  return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000)) };
+}
+
 /** Records a hit for `key` and reports whether it is within `limit` per window. */
-export function checkRateLimit(key: string, limit: number, now = Date.now()): RateLimitResult {
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= limit) {
-    hits.set(key, recent);
-    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((recent[0] + WINDOW_MS - now) / 1000)) };
+export function checkRateLimit(key: string, limit: number, now = Date.now(), windowMs = WINDOW_MS): RateLimitResult {
+  const result = peekRateLimit(key, limit, now, windowMs);
+  if (result.allowed) {
+    const recent = (hits.get(key)?.times ?? []).filter((t) => now - t < windowMs);
+    hits.set(key, { times: [...recent, now], windowMs });
   }
-  recent.push(now);
-  hits.set(key, recent);
-  if (hits.size > MAX_KEYS) sweep(now);
-  return { allowed: true, retryAfterSec: 0 };
+  // Keys can contain IP addresses, so expired ones are dropped promptly and not only when the map is large
+  if (hits.size > MAX_KEYS || now - lastSweep >= WINDOW_MS) sweep(now);
+  return result;
 }
 
 function sweep(now: number) {
-  for (const [key, times] of hits) {
-    if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(key);
+  lastSweep = now;
+  for (const [key, { times, windowMs }] of hits) {
+    if (times.every((t) => now - t >= windowMs)) hits.delete(key);
   }
 }
 
 /** Test helper. */
 export function resetRateLimits() {
   hits.clear();
+  lastSweep = 0;
 }

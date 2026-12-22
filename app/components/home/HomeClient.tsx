@@ -73,7 +73,7 @@ export default function HomeClient() {
       router.push(`/room/${roomCode}`);
     } catch (error) {
       console.error('Error creating room:', error);
-      setError('Failed to create room. Please try again.');
+      setError(error instanceof RoomApiError ? error.message : 'Failed to create room. Please try again.');
       setIsCreating(false);
     }
   };
@@ -228,7 +228,7 @@ export default function HomeClient() {
                 aria-label="Room password"
                 value={roomPassword}
                 onChange={(e) => setRoomPassword(e.target.value)}
-                placeholder="Optional security password"
+                placeholder="Optional security password (6+ characters)"
                 className={`${INPUT_CLASS} mt-3 text-sm`}
                 disabled={busy}
               />

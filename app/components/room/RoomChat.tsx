@@ -30,6 +30,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // Ids rather than a count: once the limit is reached, new messages push out old ones and the count stays put
@@ -91,6 +92,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
     if (!text || isSending) return;
 
     setInputText('');
+    setSendFailed(false);
     setIsSending(true);
     try {
       await addDoc(collection(db, 'rooms', roomId, 'messages'), {
@@ -101,6 +103,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
       });
     } catch {
       setInputText(text); // restore on error
+      setSendFailed(true);
     } finally {
       setIsSending(false);
     }
@@ -137,6 +140,12 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
         })}
         <div ref={messagesEndRef} />
       </div>
+
+      {sendFailed && (
+        <p role="alert" className="px-3 pb-2 text-xs text-danger-ink">
+          Message not sent. Check your connection and that your device&apos;s clock is right, then try again.
+        </p>
+      )}
 
       <div className="flex gap-2 border-t border-border p-3">
         <input

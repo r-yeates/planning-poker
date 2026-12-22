@@ -7,7 +7,7 @@ import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
 import { getActiveVoterIds, isParticipantActive, SPECIAL_VOTES } from '@/lib/room-shared';
 import { anonymiseVotes } from '@/lib/anonymous-votes';
-import { checkRateLimit, ACTION_LIMITS, IP_LIMITS } from '@/lib/rate-limit';
+import { checkRateLimit, peekRateLimit, ACTION_LIMITS, IP_LIMITS, PASSWORD_FAILURE_LIMIT, PASSWORD_FAILURE_WINDOW_MS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
 
 export const runtime = 'nodejs';
@@ -27,8 +27,9 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O
 const CODE_LENGTH = 6;
 const CODE_PATTERN = /^[A-Z0-9]{4,10}$/;
 const ROOM_TTL_MS = 3 * 24 * 60 * 60 * 1000; // idle rooms expire (needs a Firestore TTL policy on `expiresAt`)
-const PASSWORD_WINDOW_MS = 10 * 60 * 1000;
-const PASSWORD_MAX_FAILURES = 10;
+const PASSWORD_MIN_LENGTH = 6;
+// Backstop against guessing from many addresses; each client is stopped long before this
+const ROOM_MAX_PASSWORD_FAILURES = 200;
 const FIRESTORE_ALREADY_EXISTS = 6;
 
 class ApiError extends Error {
@@ -234,7 +235,8 @@ function ticketText(body: Body, key: string, max: number): string {
 
 // ---------- actions ----------
 
-type Handler = (db: Firestore, uid: string, body: Body) => Promise<Body>;
+/** `client` identifies the caller for abuse limits: their IP, or their uid when there is no usable IP. */
+type Handler = (db: Firestore, uid: string, body: Body, client: string) => Promise<Body>;
 
 const handlers: Record<string, Handler> = {
   async create(db, uid, body) {
@@ -242,6 +244,9 @@ const handlers: Record<string, Handler> = {
     const flag = (k: string) => body[k] === true;
     const password = typeof body.password === 'string' ? body.password.trim() : '';
     if (password.length > 100) throw new ApiError(400, 'Password too long');
+    if (password && password.length < PASSWORD_MIN_LENGTH) {
+      throw new ApiError(400, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
+    }
 
     const access: AccessDoc = { creatorId: uid, ...(password ? await hashPassword(password) : {}) };
 
@@ -295,7 +300,7 @@ const handlers: Record<string, Handler> = {
     return { hasPassword: !!room.hasPassword, joined: !!room.participants?.[uid] };
   },
 
-  async join(db, uid, body) {
+  async join(db, uid, body, client) {
     const ref = roomRefFor(db, body);
     const name = cleanName(body.name);
     const password = typeof body.password === 'string' ? body.password : '';
@@ -316,7 +321,7 @@ const handlers: Record<string, Handler> = {
         throw new ApiError(403, 'This room is locked and not accepting new participants.', 'room_locked');
       }
       if (access.passwordHash && !isCreatorFirstJoin) {
-        await checkPassword(db, accessRef, password);
+        await checkPassword(db, accessRef, password, `pw:${ref.id}:${client}`);
       }
     }
 
@@ -669,8 +674,14 @@ const handlers: Record<string, Handler> = {
 /**
  * Verifies a room password and records failures. Failures are persisted outside the
  * throwing path, otherwise the transaction would roll the counter back.
+ *
+ * Failures count per client (`failureKey`, in memory only, as the privacy policy promises for
+ * IP addresses) and, with a much higher limit, per room.
  */
-async function checkPassword(db: Firestore, accessRef: DocumentReference, password: string) {
+async function checkPassword(db: Firestore, accessRef: DocumentReference, password: string, failureKey: string) {
+  const client = peekRateLimit(failureKey, PASSWORD_FAILURE_LIMIT, Date.now(), PASSWORD_FAILURE_WINDOW_MS);
+  if (!client.allowed) throw tooManyAttempts(client.retryAfterSec);
+
   const outcome = await db.runTransaction(async (tx) => {
     const access = ((await tx.get(accessRef)).data() || {}) as AccessDoc;
     if (!access.passwordHash) return 'ok';
@@ -678,25 +689,28 @@ async function checkPassword(db: Firestore, accessRef: DocumentReference, passwo
     const now = Date.now();
     let failures = access.failures ?? 0;
     let windowStart = access.windowStart ?? now;
-    if (now - windowStart > PASSWORD_WINDOW_MS) {
+    if (now - windowStart > PASSWORD_FAILURE_WINDOW_MS) {
       failures = 0;
       windowStart = now;
     }
-    if (failures >= PASSWORD_MAX_FAILURES) return 'locked';
+    if (failures >= ROOM_MAX_PASSWORD_FAILURES) return 'locked';
     if (!password) return 'required';
 
-    if (await verifyPassword({ passwordHash: access.passwordHash, salt: access.salt }, password)) {
-      if (failures > 0) tx.update(accessRef, { failures: 0, windowStart: now });
-      return 'ok';
-    }
+    if (await verifyPassword({ passwordHash: access.passwordHash, salt: access.salt }, password)) return 'ok';
     tx.update(accessRef, { failures: failures + 1, windowStart });
     return 'wrong';
   });
 
-  if (outcome === 'locked') throw new ApiError(429, 'Too many incorrect attempts. Try again in a few minutes.', 'rate_limited');
+  if (outcome === 'locked') throw tooManyAttempts();
   if (outcome === 'required') throw new ApiError(401, 'This room requires a password', 'password_required');
-  if (outcome === 'wrong') throw new ApiError(401, 'Incorrect password', 'wrong_password');
+  if (outcome === 'wrong') {
+    checkRateLimit(failureKey, PASSWORD_FAILURE_LIMIT, Date.now(), PASSWORD_FAILURE_WINDOW_MS);
+    throw new ApiError(401, 'Incorrect password', 'wrong_password');
+  }
 }
+
+const tooManyAttempts = (retryAfterSec?: number) =>
+  new ApiError(429, 'Too many incorrect attempts. Try again in a few minutes.', 'rate_limited', retryAfterSec);
 
 export async function POST(req: NextRequest) {
   try {
@@ -705,7 +719,7 @@ export async function POST(req: NextRequest) {
     const handler = typeof body.action === 'string' && Object.hasOwn(handlers, body.action) ? handlers[body.action] : null;
     if (!handler) throw new ApiError(400, 'Unknown action');
     enforceRateLimit(req, uid, body.action as string);
-    return NextResponse.json(await handler(adminDb(), uid, body));
+    return NextResponse.json(await handler(adminDb(), uid, body, clientIp(req) ?? uid));
   } catch (err) {
     if (err instanceof ApiError) {
       return NextResponse.json(

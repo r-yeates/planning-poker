@@ -148,7 +148,7 @@ export default function LegalPage() {
           <li>When the last participant leaves a room, the room and all of its data (votes, tickets, chat) are deleted.</li>
           <li>Rooms with no activity are deleted automatically after 3 days.</li>
           <li>When you leave a room, or the host removes you, your name and votes in that room are deleted.</li>
-          <li>IP addresses used for rate limiting are held in memory only, for a few minutes.</li>
+          <li>IP addresses used for rate limiting are held in memory only, for about 10 minutes.</li>
           <li>The visitor sessions used for page view statistics are discarded after 24 hours. The statistics themselves do not identify you.</li>
           <li>Our hosting provider keeps server logs for a short period, normally no more than 30 days.</li>
         </UL>

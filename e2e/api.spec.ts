@@ -67,18 +67,28 @@ test.describe('API authorization', () => {
     expect((await roomApi(request, hostId, 'vote', { roomCode: code, value: 5 })).status).toBe(409);
   });
 
-  test('a password-protected room refuses joins without the password and locks out guessing', async ({ newPlayer, request }) => {
+  test('a password-protected room refuses joins without the password and locks out only whoever is guessing', async ({ newPlayer, request }) => {
     const { code } = await startRoom(newPlayer, [], { password: 'hunter2' });
     const id = await outsider(newPlayer);
 
     expect((await roomApi(request, id, 'join', { roomCode: code, name: 'Eve' })).body.code).toBe('password_required');
-    // 10 failures per 10 minutes, then the room refuses even the right password
+    // 10 failures per 10 minutes, then the guesser is refused even with the right password
     for (let i = 0; i < 10; i++) {
       expect((await roomApi(request, id, 'join', { roomCode: code, name: 'Eve', password: `guess${i}` })).body.code).toBe('wrong_password');
     }
     const locked = await roomApi(request, id, 'join', { roomCode: code, name: 'Eve', password: 'hunter2' });
     expect(locked.status).toBe(429);
     expect(locked.body.code).toBe('rate_limited');
+
+    // Everyone else can still get in (without a client IP, as here, clients are told apart by uid)
+    const teammate = await outsider(newPlayer);
+    expect((await roomApi(request, teammate, 'join', { roomCode: code, name: 'Ada', password: 'hunter2' })).status).toBe(200);
+  });
+
+  test('a new room needs a password of at least 6 characters, if it has one', async ({ newPlayer, request }) => {
+    const id = await outsider(newPlayer);
+    expect((await roomApi(request, id, 'create', { password: '12345' })).status).toBe(400);
+    expect((await roomApi(request, id, 'create', { password: '123456' })).status).toBe(200);
   });
 });
 
@@ -135,6 +145,28 @@ test.describe('room access', () => {
   test('clients cannot write to collections the app does not use', async ({ request }) => {
     const url = 'http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/analytics';
     expect((await request.post(url, { data: { fields: { junk: { stringValue: 'x' } } } })).status()).toBe(403);
+  });
+});
+
+test.describe('chat (Firestore rules)', () => {
+  test('a message must carry the sender’s own name and roughly the current time', async ({ newPlayer, request }) => {
+    const { code, guest } = await startRoom(newPlayer);
+    const { uid, token } = await identityOf(guest);
+    const url = `http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/rooms/${code}/messages`;
+    const post = async (name: string, offsetMs: number) => {
+      const fields = {
+        userId: { stringValue: uid },
+        name: { stringValue: name },
+        text: { stringValue: 'hi' },
+        timestamp: { integerValue: String(Date.now() + offsetMs) },
+      };
+      return (await request.post(url, { headers: { Authorization: `Bearer ${token}` }, data: { fields } })).status();
+    };
+    expect(await post('Guesty', 0)).toBe(200);
+    expect(await post('Guesty', 2 * 60_000), 'a clock slightly out').toBe(200);
+    expect(await post('Hosty', 0), 'someone else’s name').toBe(403);
+    expect(await post('Guesty', 60 * 60_000), 'future').toBe(403);
+    expect(await post('Guesty', -60 * 60_000), 'past').toBe(403);
   });
 });
 
