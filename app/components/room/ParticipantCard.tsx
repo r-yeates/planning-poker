@@ -12,7 +12,7 @@ interface ParticipantCardProps {
     isHost: boolean;
     role: 'voter' | 'spectator' | 'admin';
   };
-  vote?: string | number; // only known after reveal
+  vote?: string | number; // only known after reveal, and never in anonymous rooms
   hasVoted: boolean;
   isActive?: boolean;
   isCurrentUser: boolean;
@@ -49,6 +49,7 @@ const ParticipantCard = ({
 
   const status = () => {
     if (isSpectator) return <span className="text-watch-ink">Spectator</span>;
+    if (votesRevealed && anonymousVoting) return hasVoted ? 'Voted' : 'No vote';
     if (votesRevealed) return vote !== undefined ? <span className="sr-only">Voted {vote}</span> : 'No vote';
     if (!isActive) return hasVoted ? '✓ Voted · away' : 'Away';
     return hasVoted ? <span className="font-medium text-positive-ink">✓ Voted</span> : 'Waiting...';
@@ -79,7 +80,7 @@ const ParticipantCard = ({
           </div>
         </div>
 
-        <PlayingCard state={cardStateFor({ isSpectator, hasVoted, revealed: votesRevealed, vote })} value={vote} />
+        <PlayingCard state={cardStateFor({ isSpectator, hasVoted, revealed: votesRevealed, vote, anonymous: anonymousVoting })} value={vote} />
       </div>
 
       {canManage && (

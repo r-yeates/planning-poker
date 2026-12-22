@@ -12,8 +12,10 @@ service cloud.firestore {
     }
 
     match /rooms/{roomId} {
-      // Room codes are the doc ids: a room can be fetched by code but never listed.
-      allow get: if true;
+      // Participants only. Everyone else asks /api/room (`lookup`, `join`), which checks
+      // the password, the lock and removals.
+      allow get: if request.auth != null
+        && request.auth.uid in resource.data.participants;
       allow list: if false;
 
       // All room changes (create, join, vote, reveal, host actions, delete) go through
@@ -52,11 +54,6 @@ service cloud.firestore {
           && request.resource.data.timestamp is number;
         allow update, delete: if false;
       }
-    }
-
-    match /analytics/{document} {
-      allow create: if true;
-      allow read, update, delete: if false;
     }
 
     // Deny everything else by default

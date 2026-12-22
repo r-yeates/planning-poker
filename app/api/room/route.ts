@@ -6,6 +6,7 @@ import { FEATURES, type FeatureName } from '@/lib/features';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
 import { getActiveVoterIds, isParticipantActive, SPECIAL_VOTES } from '@/lib/room-shared';
+import { anonymiseVotes } from '@/lib/anonymous-votes';
 import { checkRateLimit, ACTION_LIMITS, IP_LIMITS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
 
@@ -16,7 +17,8 @@ export const runtime = 'nodejs';
  * room documents, so host-only actions and vote privacy are enforced here.
  *
  * Data layout:
- *   rooms/{CODE}                 public room state (voted = who has voted, votes = filled on reveal)
+ *   rooms/{CODE}                 room state, readable by participants (voted = who has voted, votes = filled on
+ *                                reveal, keyed by uid, or by a meaningless index in anonymous rooms)
  *   rooms/{CODE}/votes/{uid}     the voter's own vote; readable only by that voter
  *   rooms/{CODE}/private/access  creator id, password hash, failed-attempt counter (server only)
  */
@@ -126,7 +128,7 @@ function clientIp(req: NextRequest): string | null {
   return ip && !LOOPBACK.has(ip) ? ip : null;
 }
 
-/** Throws a 429 when this user (or, for create/join, this IP) is acting too fast. */
+/** Throws a 429 when this user (or, for the actions in IP_LIMITS, this IP) is acting too fast. */
 function enforceRateLimit(req: NextRequest, uid: string, action: string) {
   const checks = [checkRateLimit(`u:${uid}:${action}`, ACTION_LIMITS[action] ?? ACTION_LIMITS.default)];
   // Without a real client IP every caller would share one bucket, so skip the IP cap rather than throttle everyone
@@ -161,14 +163,14 @@ function requireParticipantId(room: RoomDoc, id: unknown): string {
   return id;
 }
 
-/** Copies every private vote into the public room doc. Reads must precede the caller's writes. */
+/** Copies every private vote into the room doc, without voter ids in anonymous rooms. Reads must precede the caller's writes. */
 async function revealVotes(tx: Transaction, ref: DocumentReference, room: RoomDoc) {
   const snap = await tx.get(ref.collection('votes'));
   const votes: Record<string, { value: number | string }> = {};
   snap.forEach((d) => {
     if (room.participants[d.id]) votes[d.id] = { value: d.data().value };
   });
-  tx.update(ref, { votesRevealed: true, votes, roundEndedAt: Date.now(), ...touch() });
+  tx.update(ref, { votesRevealed: true, votes: room.anonymousVoting ? anonymiseVotes(votes) : votes, roundEndedAt: Date.now(), ...touch() });
 }
 
 async function clearAllVotes(tx: Transaction, ref: DocumentReference) {
@@ -200,7 +202,7 @@ function recordRound(room: RoomDoc, estimate?: number | string | null): Update {
     if (estimate === undefined) return {};
     history[history.length - 1] = { ...history[history.length - 1], finalEstimate: estimate };
   } else {
-    const votes = room.votes || {};
+    const votes = room.anonymousVoting ? anonymiseVotes(room.votes || {}) : room.votes || {};
     const entry: RoundResult = { ticket: room.ticket ?? null, votes, finalEstimate: estimate ?? null, completedAt: Date.now() };
     if (!room.anonymousVoting) {
       entry.voterNames = Object.fromEntries(
@@ -283,6 +285,14 @@ const handlers: Record<string, Handler> = {
       }
     }
     throw new ApiError(503, 'Could not allocate a room code. Please try again.');
+  },
+
+  /** What someone outside the room may know: that it exists and whether it needs a password. */
+  async lookup(db, uid, body) {
+    const snap = await roomRefFor(db, body).get();
+    if (!snap.exists) throw new ApiError(404, 'Room not found');
+    const room = snap.data() as RoomDoc;
+    return { hasPassword: !!room.hasPassword, joined: !!room.participants?.[uid] };
   },
 
   async join(db, uid, body) {
@@ -587,7 +597,8 @@ const handlers: Record<string, Handler> = {
       if (becomingSpectator) {
         update[`voted.${uid}`] = FieldValue.delete();
         tx.delete(ref.collection('votes').doc(uid));
-        if (room.votesRevealed) update[`votes.${uid}`] = FieldValue.delete();
+        // An anonymous vote stays in the results: they don't say whose it is, and removing it would show everyone
+        if (room.votesRevealed && !room.anonymousVoting) update[`votes.${uid}`] = FieldValue.delete();
       }
       tx.update(ref, update);
     });
@@ -609,7 +620,12 @@ const handlers: Record<string, Handler> = {
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
       requireHost(room, uid);
-      tx.update(ref, { ...update, ...touch() });
+      const wasAnonymous = !!room.anonymousVoting;
+      if (wasAnonymous && update.anonymousVoting === false && (room.votesRevealed || Object.keys(room.voted || {}).length > 0)) {
+        throw new ApiError(409, 'These votes were cast anonymously. Start a new round before turning this off.', 'anonymous_round');
+      }
+      const hideVoters = !wasAnonymous && update.anonymousVoting === true && room.votesRevealed;
+      tx.update(ref, { ...update, ...(hideVoters ? { votes: anonymiseVotes(room.votes || {}) } : {}), ...touch() });
     });
     return { ok: true };
   },

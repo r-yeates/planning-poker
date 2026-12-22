@@ -14,9 +14,10 @@ interface PlayingCardProps {
 }
 
 /** Picks the card a participant holds right now. */
-export function cardStateFor({ isSpectator, hasVoted, revealed, vote }: { isSpectator: boolean; hasVoted: boolean; revealed: boolean; vote?: number | string }): CardState {
+export function cardStateFor({ isSpectator, hasVoted, revealed, vote, anonymous }: { isSpectator: boolean; hasVoted: boolean; revealed: boolean; vote?: number | string; anonymous?: boolean }): CardState {
   if (isSpectator) return 'watching';
-  if (revealed) return vote !== undefined ? 'up' : 'empty';
+  // Anonymous votes are only shown in the results, so the card stays face down
+  if (revealed && !anonymous) return vote !== undefined ? 'up' : 'empty';
   return hasVoted ? 'down' : 'empty';
 }
 

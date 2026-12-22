@@ -60,7 +60,7 @@ function HostSettings({
           </div>
 
           <SettingSwitch label="Auto-reveal votes" description="Auto-show when everyone votes" checked={!!room.autoReveal} onChange={onToggleAutoReveal} />
-          <SettingSwitch label="Anonymous voting" description="Hides names in the UI only; revealed votes still carry user ids" checked={!!room.anonymousVoting} onChange={onToggleAnonymous} />
+          <SettingSwitch label="Anonymous voting" description="Hides names and who cast each vote. Can't be turned off during a round with votes" checked={!!room.anonymousVoting} onChange={onToggleAnonymous} />
           <SettingSwitch label="Card tooltips" description="Show card descriptions" checked={!!room.showTooltips} onChange={onToggleTooltips} />
           <SettingSwitch label="Confetti celebrations" description="Show confetti on reveal" checked={!!room.confettiEnabled} onChange={onToggleConfetti} />
           <SettingSwitch label="Lock room" description="Prevent new participants from joining" checked={!!room.isLocked} onChange={onToggleLock} tone="danger" />

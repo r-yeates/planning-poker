@@ -11,16 +11,18 @@ const MAX_KEYS = 5_000;
 export const ACTION_LIMITS: Record<string, number> = {
   create: 5,
   join: 15,
+  lookup: 30,
   vote: 60,
   setBacklog: 20,
   setTicket: 30,
   default: 120,
 };
 
-/** Cap per client IP for the actions that create state or accept passwords. */
+/** Cap per client IP for the actions that create state, accept passwords or reveal whether a room exists. */
 export const IP_LIMITS: Record<string, number> = {
   create: 20,
   join: 60,
+  lookup: 120, // a whole team may open the link from one office
 };
 
 const hits = new Map<string, number[]>();

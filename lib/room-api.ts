@@ -30,3 +30,19 @@ export async function roomAction<T = { ok: true }>(
   if (!res.ok) throw new RoomApiError(data.error || 'Something went wrong. Please try again.', res.status, data.code);
   return data as T;
 }
+
+export interface RoomLookup {
+  hasPassword: boolean;
+  joined: boolean; // the caller is already a participant
+}
+
+/** What can be known about a room before joining it, or null if there is no such room. */
+export async function lookupRoom(roomCode: string): Promise<RoomLookup | null> {
+  try {
+    return await roomAction<RoomLookup>('lookup', { roomCode: roomCode.trim() });
+  } catch (err) {
+    // 400: not a possible room code
+    if (err instanceof RoomApiError && (err.status === 404 || err.status === 400)) return null;
+    throw err;
+  }
+}

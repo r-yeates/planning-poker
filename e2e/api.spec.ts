@@ -1,4 +1,4 @@
-import { test, expect, startRoom, vote, identityOf, outsider, roomApi, firestoreGet, participant } from './support/fixtures';
+import { test, expect, startRoom, vote, reveal, setSetting, me, identityOf, outsider, roomApi, firestoreGet, participant } from './support/fixtures';
 
 /**
  * Server-side rules, exercised directly against /api/room and the Firestore emulator
@@ -107,6 +107,82 @@ test.describe('vote privacy (Firestore rules)', () => {
     expect(doc).toContain('voted');
     expect(doc).not.toContain('"21"');
     expect(doc).not.toContain('"integerValue":"21"');
+  });
+});
+
+test.describe('room access', () => {
+  test('only participants can read the room, and removal ends access', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer, ['Guesty'], { password: 'hunter2' });
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    const outsiderId = await outsider(newPlayer);
+    expect(await firestoreGet(request, guestId, `rooms/${code}`)).toBe(200);
+    expect(await firestoreGet(request, outsiderId, `rooms/${code}`)).toBe(403);
+
+    expect((await roomApi(request, hostId, 'kick', { roomCode: code, targetId: guestId.uid })).status).toBe(200);
+    expect(await firestoreGet(request, guestId, `rooms/${code}`)).toBe(403);
+    await expect(guest.getByRole('heading', { name: 'You were removed' })).toBeVisible();
+  });
+
+  test('lookup tells outsiders only that the room exists and needs a password', async ({ newPlayer, request }) => {
+    const { code, host } = await startRoom(newPlayer, [], { password: 'hunter2' });
+    const outsiderId = await outsider(newPlayer);
+    expect((await roomApi(request, outsiderId, 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, joined: false });
+    expect((await roomApi(request, await identityOf(host), 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, joined: true });
+    expect((await roomApi(request, outsiderId, 'lookup', { roomCode: 'ZZZZZZ' })).status).toBe(404);
+  });
+
+  test('clients cannot write to collections the app does not use', async ({ request }) => {
+    const url = 'http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/analytics';
+    expect((await request.post(url, { data: { fields: { junk: { stringValue: 'x' } } } })).status()).toBe(403);
+  });
+});
+
+test.describe('anonymous voting', () => {
+  test('a reveal does not say who cast which vote, and cannot be undone by the setting', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    const setAnonymous = (on: boolean) => roomApi(request, hostId, 'settings', { roomCode: code, patch: { anonymousVoting: on } });
+    const publishedVotes = async () => {
+      const url = `http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/rooms/${code}`;
+      const doc = await (await request.get(url, { headers: { Authorization: `Bearer ${hostId.token}` } })).json();
+      return Object.keys(doc.fields.votes.mapValue.fields ?? {}).sort();
+    };
+
+    await setSetting(host, 'Anonymous voting', true);
+    await vote(host, 3);
+    expect((await setAnonymous(false)).status, 'off while votes are cast').toBe(409);
+    await vote(guest, 8);
+    await reveal(host);
+
+    expect(await publishedVotes()).toEqual(['0', '1']);
+    expect((await setAnonymous(false)).status, 'off after the reveal').toBe(409);
+
+    // Each voter still sees their own vote, from their private vote document
+    await expect(guest.getByRole('listitem', { name: /^8pt: 1 vote, 50%, including your vote/ })).toBeVisible();
+    await expect(guest.getByRole('listitem', { name: /^3pt: 1 vote, 50%$/ })).toBeVisible();
+    await expect(me(host)).toContainText('Voted');
+
+    // Dropping one vote now would show whose it was
+    expect((await roomApi(request, guestId, 'toggleRole', { roomCode: code })).status).toBe(200);
+    expect(await publishedVotes()).toEqual(['0', '1']);
+
+    expect((await roomApi(request, hostId, 'newRound', { roomCode: code })).status).toBe(200);
+    expect((await setAnonymous(false)).status, 'off once the votes are gone').toBe(200);
+  });
+
+  test('turning it on after a reveal drops the voter ids', async ({ newPlayer, request }) => {
+    const { code, host } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    await vote(host, 3);
+    await reveal(host);
+    await setSetting(host, 'Anonymous voting', true);
+    const url = `http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/rooms/${code}`;
+    await expect(async () => {
+      const doc = await (await request.get(url, { headers: { Authorization: `Bearer ${hostId.token}` } })).json();
+      expect(Object.keys(doc.fields.votes.mapValue.fields)).toEqual(['0']);
+    }).toPass();
   });
 });
 

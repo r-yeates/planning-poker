@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { getRoomByCode, ensureAnonymousAuth } from '@/lib/firebase';
-import { roomAction } from '@/lib/room-api';
+import { ensureAnonymousAuth } from '@/lib/firebase';
+import { roomAction, lookupRoom, RoomApiError } from '@/lib/room-api';
 import { type ScaleType } from '@/lib/estimation-scales';
 import ThemeToggle from '../global/ThemeToggle';
 import CardFan from './CardFan';
@@ -97,7 +97,7 @@ export default function HomeClient() {
     setIsJoining(true);
     try {
       const normalizedCode = roomCode.toUpperCase();
-      const roomData = await getRoomByCode(normalizedCode);
+      const roomData = await lookupRoom(normalizedCode);
 
       if (!roomData) {
         setError('Room not found. Please check the code and try again.');
@@ -121,7 +121,7 @@ export default function HomeClient() {
       router.push(`/room/${normalizedCode}`);
     } catch (error) {
       console.error('Error joining room:', error);
-      setError('Failed to join room. Please try again.');
+      setError(error instanceof RoomApiError ? error.message : 'Failed to join room. Please try again.');
       setIsJoining(false);
     }
   };

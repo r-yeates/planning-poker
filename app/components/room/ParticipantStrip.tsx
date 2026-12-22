@@ -31,13 +31,14 @@ function ParticipantStrip({ room, userId, now }: ParticipantStripProps) {
 
         let status: string;
         if (isSpectator) status = 'spectating';
+        else if (room.votesRevealed && room.anonymousVoting) status = hasVoted ? 'voted' : 'did not vote';
         else if (room.votesRevealed) status = vote !== undefined ? `voted ${vote}` : 'did not vote';
         else if (!isActive) status = hasVoted ? 'voted, away' : 'away';
         else status = hasVoted ? 'voted' : 'waiting to vote';
 
         return (
           <li key={id} aria-label={`${id === userId ? `${name} (you)` : name}: ${status}`} className="flex shrink-0 flex-col items-center">
-            <PlayingCard state={cardStateFor({ isSpectator, hasVoted, revealed: room.votesRevealed, vote })} value={vote} />
+            <PlayingCard state={cardStateFor({ isSpectator, hasVoted, revealed: room.votesRevealed, vote, anonymous: room.anonymousVoting })} value={vote} />
             {/* The avatar overlaps the bottom edge of the card, like a name badge */}
             <span
               aria-hidden="true"

@@ -55,7 +55,14 @@ className="chip focus-ring border-border text-muted hover:border-border-strong h
   );
 }
 
-function VoteStats({ room, userId }: { room: Room; userId: string }) {
+interface VoteStatsProps {
+  room: Room;
+  userId: string;
+  /** From the viewer's own vote document: revealed votes don't say whose they are in anonymous rooms */
+  myVote: VoteValue | null;
+}
+
+function VoteStats({ room, userId, myVote }: VoteStatsProps) {
   const stats = useMemo(() => computeStats(room), [room.votes, room.votesRevealed, room.scaleType, room.participants]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bars start empty and grow on every reveal
@@ -81,7 +88,6 @@ function VoteStats({ room, userId }: { room: Room; userId: string }) {
   }
   const { summary } = stats;
   const anonymous = !!room.anonymousVoting;
-  const myVote = room.votes?.[userId]?.value;
   const look = summary ? CONSENSUS[summary.consensus] : null;
 
   return (

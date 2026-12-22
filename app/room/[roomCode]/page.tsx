@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, ensureAnonymousAuth } from '@/lib/firebase';
-import { roomAction, RoomApiError } from '@/lib/room-api';
+import { roomAction, lookupRoom, RoomApiError } from '@/lib/room-api';
 import { FEATURES } from '@/lib/features';
 import { HEARTBEAT_MS, getActiveVoterIds } from '@/lib/room-shared';
 
@@ -93,16 +93,15 @@ function RoomMessage({ title, children, actions }: { title: string; children: Re
 }
 
 export default function RoomPage() {
-  const { roomCode } = useParams();
+  const { roomCode } = useParams<{ roomCode: string }>();
+  const roomId = roomCode.toUpperCase(); // room documents are keyed by their code
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [roomId, setRoomId] = useState<string | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [selectedCard, setSelectedCard] = useState<number | string | null>(null);
   const [error, setError] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
   const joinInFlightRef = useRef(false);
-  const awaitingJoinSnapshotRef = useRef(false); // join succeeded; the room snapshot hasn't caught up yet
   const voteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [showShareModal, setShowShareModal] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
@@ -112,7 +111,6 @@ export default function RoomPage() {
   const [passwordError, setPasswordError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [hasJoined, setHasJoined] = useState(false);
-  const [wasInRoom, setWasInRoom] = useState(false); // Track if user was ever in the room
   const previousRoundStateRef = useRef<{votesRevealed: boolean; hasVotes: boolean} | null>(null);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
   const [isRoomSettingsCollapsed, setIsRoomSettingsCollapsed] = useState(true);
@@ -134,45 +132,131 @@ export default function RoomPage() {
         setError('Could not sign in. Please check your connection and reload.');
         setIsLoading(false);
       });
-  }, []);  // Check if user has been kicked (only after they've joined)
-  useEffect(() => {
-    if (!room || !userId || !wasInRoom) return;
-    
-    // If user was in room but is no longer a participant, they were kicked
-    if (!room.participants[userId] && !isLeavingRoom) {
-      setWasRemoved(true);
+  }, []);
+
+  const handleNameSubmit = useCallback(async (name: string, password?: string) => {
+    if (!userId || joinInFlightRef.current) return;
+
+    // A password entered on the home page is held for this tab only
+    const storedPasswordKey = `roomPassword:${roomId}`;
+    const submittedPassword = password || sessionStorage.getItem(storedPasswordKey) || undefined;
+
+    joinInFlightRef.current = true;
+    setPasswordError('');
+    setJoining(true);
+    try {
+      // The server checks the lock, the password (rate-limited) and who becomes host
+      await roomAction('join', { roomCode: roomId, name, password: submittedPassword });
+      sessionStorage.removeItem(storedPasswordKey);
+      sessionStorage.removeItem('roomCreator');
+      localStorage.setItem('userName', name);
+      setNeedsPassword(false);
+      setHasJoined(true); // starts the room subscription
+      setShowNamePrompt(false);
+    } catch (error) {
+      console.error('Error joining room:', error);
+      const apiError = error instanceof RoomApiError ? error : null;
+      if (apiError?.code === 'password_required' || apiError?.code === 'wrong_password') {
+        sessionStorage.removeItem(storedPasswordKey);
+        setNeedsPassword(true);
+        setPasswordError(apiError.code === 'wrong_password' ? 'Incorrect password' : 'This room requires a password');
+        setShowNamePrompt(true);
+      } else if (apiError?.code === 'removed') {
+        setWasRemoved(true);
+      } else if (apiError?.code === 'rate_limited') {
+        setNeedsPassword(true);
+        setPasswordError(apiError.message);
+        setShowNamePrompt(true);
+      } else {
+        setError(apiError?.message || 'Failed to join room. Please reload and try again.');
+      }
+    } finally {
+      joinInFlightRef.current = false;
+      setJoining(false);
     }
-  }, [room?.participants, userId, wasInRoom, isLeavingRoom]);
+  }, [userId, roomId]);
 
-  // Subscribe to the room (room documents are keyed by their code)
+  // Only participants can read the room, so ask the server about it before joining or subscribing
   useEffect(() => {
-    if (!roomCode || !userId) return;
-
-    const id = (roomCode as string).toUpperCase();
+    if (!userId) return;
+    let cancelled = false;
     setIsLoading(true);
     setError('');
-    setRoomId(id);
+
+    lookupRoom(roomId)
+      .then((found) => {
+        if (cancelled) return;
+        if (!found) {
+          setError('Room not found');
+        } else if (found.joined) {
+          setHasJoined(true);
+        } else {
+          const cameFromHome = sessionStorage.getItem('roomJoinVerified') === roomId;
+          sessionStorage.removeItem('roomJoinVerified'); // used once; a stale flag would skip the prompt later
+          const isCreator = sessionStorage.getItem('roomCreator') === roomId;
+          setNeedsPassword(found.hasPassword && !isCreator);
+          // With a saved name, join straight away; the prompt shows disabled meanwhile
+          const savedName = localStorage.getItem('userName');
+          setShowNamePrompt(!savedName || !cameFromHome);
+          if (savedName) handleNameSubmit(savedName);
+        }
+        setIsLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Room lookup failed:', err);
+        setError(err instanceof RoomApiError ? err.message : 'Failed to connect to room');
+        setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, userId, handleNameSubmit]);
+
+  // Subscribe to the room once we are in it. Leaving unsubscribes first, so it can't look like a removal.
+  useEffect(() => {
+    if (!userId || !hasJoined || isLeavingRoom) return;
+    let cancelled = false;
 
     const unsubscribe = onSnapshot(
-      doc(db, 'rooms', id),
+      doc(db, 'rooms', roomId),
       (snapshot) => {
         if (!snapshot.exists()) {
           setError('Room not found');
-          setIsLoading(false);
           return;
         }
-        setRoom(snapshot.data() as Room);
-        setIsLoading(false);
+        const next = snapshot.data() as Room;
+        if (next.participants[userId]) setRoom(next);
+        else setWasRemoved(true);
       },
-      (error) => {
+      async (error) => {
+        // Access ends when the host removes us, and also when the room is deleted; ask which it was
+        let message = 'Failed to connect to room';
+        if (error.code === 'permission-denied') {
+          try {
+            const found = await lookupRoom(roomId);
+            if (cancelled) return;
+            if (found && !found.joined) {
+              setWasRemoved(true);
+              return;
+            }
+            if (!found) message = 'Room not found';
+          } catch (err) {
+            console.error('Room lookup failed:', err);
+          }
+        }
+        if (cancelled) return;
         console.error('Room subscription error:', error);
-        setError('Failed to connect to room');
-        setIsLoading(false);
+        setError(message);
       }
     );
 
-    return unsubscribe;
-  }, [roomCode, userId]);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [roomId, userId, hasJoined, isLeavingRoom]);
 
   // Show a transient error for failed actions instead of failing silently
   const showActionError = useCallback((err: unknown, fallback: string) => {
@@ -184,19 +268,19 @@ export default function RoomPage() {
   const runAction = useCallback(
     async (action: string, payload: Record<string, unknown> = {}, failureMessage = 'That action failed. Please try again.') => {
       try {
-        await roomAction(action, { roomCode: room?.roomCode ?? roomId, ...payload });
+        await roomAction(action, { roomCode: roomId, ...payload });
         return true;
       } catch (err) {
         showActionError(err, failureMessage);
         return false;
       }
     },
-    [room?.roomCode, roomId, showActionError]
+    [roomId, showActionError]
   );
 
   // Your own vote is private until reveal; read it from your own vote document
   useEffect(() => {
-    if (!roomId || !userId || !hasJoined) return;
+    if (!userId || !hasJoined) return;
     return onSnapshot(
       doc(db, 'rooms', roomId, 'votes', userId),
       (snapshot) => setSelectedCard(snapshot.exists() ? (snapshot.data().value as number | string) : null),
@@ -206,7 +290,7 @@ export default function RoomPage() {
 
   // Presence heartbeat so absent participants stop blocking the round
   useEffect(() => {
-    if (!roomId || !userId || !hasJoined) return;
+    if (!userId || !hasJoined) return;
     const beat = () => {
       updateDoc(doc(db, 'rooms', roomId), { [`presence.${userId}`]: serverTimestamp() }).catch(() => {});
     };
@@ -230,35 +314,6 @@ export default function RoomPage() {
   const isAdmin = useMemo(() => {
     return room && userId ? (room.participants[userId]?.isHost || false) : false;
   }, [room?.participants, userId]);
-  // Handle participant status changes
-  useEffect(() => {
-    if (!room || !userId) return;
-    
-    if (room.participants[userId]) {
-      awaitingJoinSnapshotRef.current = false;
-      setHasJoined(true);
-      setWasInRoom(true);
-      setShowNamePrompt(false);
-    } else {
-      // Heartbeat snapshots keep arriving mid-join; don't flash the prompt over an in-flight join.
-      // While leaving, the snapshot without us must not start the join flow again either.
-      if (joinInFlightRef.current || awaitingJoinSnapshotRef.current || isLeavingRoom) return;
-      const isVerified = sessionStorage.getItem('roomJoinVerified');
-      const userName = localStorage.getItem('userName');
-      
-      if (!userName) {
-        setShowNamePrompt(true);
-        setHasJoined(false);
-      } else if (isVerified === roomCode) {
-        sessionStorage.removeItem('roomJoinVerified');
-        setShowNamePrompt(false);
-        setHasJoined(false);
-      } else {
-        setShowNamePrompt(true);
-        setHasJoined(false);
-      }
-    }
-  }, [room?.participants, userId, roomCode, isLeavingRoom]);
 
   // Detect new round and show notification
   useEffect(() => {
@@ -309,7 +364,7 @@ export default function RoomPage() {
   })();
 
   useEffect(() => {
-    if (!shouldAutoReveal || !roomId) return;
+    if (!shouldAutoReveal) return;
     const timer = setTimeout(() => {
       roomAction('autoReveal', { roomCode: roomId }).catch((error) => console.error('Error auto-revealing votes:', error));
     }, 1000 + Math.random() * 1500);
@@ -317,7 +372,7 @@ export default function RoomPage() {
   }, [shouldAutoReveal, roomId]);
 
   const handleVote = async (value: number | string) => {
-    if (!room || !roomId || !userId) return;
+    if (!room || !userId) return;
     // Prevent voting if votes are revealed
     if (room.votesRevealed) return;
 
@@ -329,62 +384,6 @@ export default function RoomPage() {
     voteQueueRef.current = send.then(() => undefined);
     if (!(await send)) setSelectedCard(previous);
   };
-
-  const handleNameSubmit = useCallback(async (name: string, password?: string) => {
-    if (!userId || !roomId || !room) {
-      setError('Unable to join room. Please try again.');
-      return;
-    }
-
-    // Double check user isn't already a participant
-    if (room.participants[userId]) {
-      setHasJoined(true);
-      setShowNamePrompt(false);
-      return;
-    }
-    if (joinInFlightRef.current) return;
-
-    // A password entered on the home page is held for this tab only
-    const storedPasswordKey = `roomPassword:${room.roomCode}`;
-    const submittedPassword = password || sessionStorage.getItem(storedPasswordKey) || undefined;
-
-    joinInFlightRef.current = true;
-    setPasswordError('');
-    setJoining(true);
-    try {
-      // The server checks the lock, the password (rate-limited) and who becomes host
-      await roomAction('join', { roomCode: room.roomCode, name, password: submittedPassword });
-      sessionStorage.removeItem(storedPasswordKey);
-      sessionStorage.removeItem('roomCreator');
-      sessionStorage.removeItem('roomJoinVerified'); // consumed; a stale flag would auto-rejoin after leaving
-      localStorage.setItem('userName', name);
-      setNeedsPassword(false);
-      setHasJoined(true);
-      // wasInRoom is set by the snapshot once it lists us; setting it now would look like a kick
-      awaitingJoinSnapshotRef.current = true;
-      setShowNamePrompt(false);
-    } catch (error) {
-      console.error('Error joining room:', error);
-      const apiError = error instanceof RoomApiError ? error : null;
-      if (apiError?.code === 'password_required' || apiError?.code === 'wrong_password') {
-        sessionStorage.removeItem(storedPasswordKey);
-        setNeedsPassword(true);
-        setPasswordError(apiError.code === 'wrong_password' ? 'Incorrect password' : 'This room requires a password');
-        setShowNamePrompt(true);
-      } else if (apiError?.code === 'removed') {
-        setWasRemoved(true);
-      } else if (apiError?.code === 'rate_limited') {
-        setNeedsPassword(true);
-        setPasswordError(apiError.message);
-        setShowNamePrompt(true);
-      } else {
-        setError(apiError?.message || 'Failed to join room. Please reload and try again.');
-      }
-    } finally {
-      joinInFlightRef.current = false;
-      setJoining(false);
-    }
-  }, [userId, roomId, room]);
 
   const handleKickParticipant = async (participantId: string) => {
     if (!isAdmin || !room) return;
@@ -452,7 +451,7 @@ export default function RoomPage() {
   };
 
   const handleLeaveRoom = async () => {
-    if (!room || !roomId || !userId) return;
+    if (!room || !userId) return;
     const left = await confirm({
       title: 'Leave the room?',
       message: isAdmin ? 'The host role will pass to another participant.' : undefined,
@@ -474,7 +473,6 @@ export default function RoomPage() {
     setHasJoined(false);
     setShowNamePrompt(false);
     setRoom(null);
-    setRoomId(null);
     setError('');
     localStorage.removeItem('userName'); // Remove stored username to prevent auto-join
     router.push('/');
@@ -506,15 +504,6 @@ export default function RoomPage() {
     }
   };
 
-  // Auto-join effect for users coming from home page
-  useEffect(() => {
-    if (room && roomId && userId && !room.participants[userId] && !showNamePrompt && !hasJoined && !isLeavingRoom && !wasRemoved) {
-      const userName = localStorage.getItem('userName');
-      if (userName) {
-        handleNameSubmit(userName);
-      }
-    }
-  }, [room?.participants, roomId, userId, showNamePrompt, hasJoined, isLeavingRoom, wasRemoved, handleNameSubmit]);
   // Calculate voting stats excluding spectators
   // Active voters only: spectators and participants who went away don't hold up the round
   const activeVoterIds = room ? getActiveVoterIds(room, now) : [];
@@ -553,14 +542,11 @@ export default function RoomPage() {
   }
 
   if (showNamePrompt) {
-    const isCreator = sessionStorage.getItem('roomCreator') === room?.roomCode;
-    const requiresPassword = needsPassword || (!!room?.hasPassword && !isCreator);
-    
     return (
       <NamePrompt 
         onSubmit={handleNameSubmit} 
         isLoading={joining}
-        requiresPassword={requiresPassword}
+        requiresPassword={needsPassword}
         passwordError={passwordError}
       />
     );
@@ -592,7 +578,7 @@ export default function RoomPage() {
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <ThemeToggle />
 
-          {hasJoined && roomId && <VotingTimer room={room} isAdmin={isAdmin} />}
+          {hasJoined && <VotingTimer room={room} isAdmin={isAdmin} />}
 
           <button onClick={() => setShowShareModal(true)} className="btn btn-outline focus-ring h-10 px-2.5 sm:px-3" title="Invite — show QR code and link">
             <Icon name="link" />
@@ -726,7 +712,7 @@ export default function RoomPage() {
                       ),
                     }]
                   : []),
-                ...(hasJoined && roomId && userId && room.participants[userId]
+                ...(hasJoined && userId && room.participants[userId]
                   ? [{
                       id: 'chat',
                       label: 'Chat',
@@ -779,7 +765,7 @@ export default function RoomPage() {
 
             {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
             {room.votesRevealed ? (
-              <VoteStats room={room} userId={userId ?? ''} />
+              <VoteStats room={room} userId={userId ?? ''} myVote={selectedCard} />
             ) : (
               <VotingCards room={room} userId={userId} selectedCard={selectedCard} onVote={handleVote} />
             )}

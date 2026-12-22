@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, getDoc, connectFirestoreEmulator } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getAuth, signInAnonymously, connectAuthEmulator } from 'firebase/auth';
 import type { ScaleType } from './estimation-scales';
 import type { Ticket } from './tickets';
@@ -84,7 +84,7 @@ export interface Room {
   confettiEnabled: boolean; // Enable confetti celebrations
   createdAt: Date;
   participants: Record<string, Participant>;
-  votes: Record<string, Vote>; // only populated once votes are revealed
+  votes: Record<string, Vote>; // only populated once votes are revealed; keyed by uid, or by index in anonymous rooms
   voted?: Record<string, boolean>; // who has voted this round (values stay private until reveal)
   presence?: Record<string, unknown>; // per-participant heartbeat (Firestore Timestamp)
   roomCode: string;
@@ -95,12 +95,3 @@ export interface Room {
   scaleType: ScaleType;
   isLocked?: boolean; // Prevent new participants from joining
 }
-
-// Room documents are keyed by their room code
-export const getRoomByCode = async (code: string) => {
-  const id = code.trim().toUpperCase();
-  if (!id) return null;
-  const snapshot = await getDoc(doc(db, 'rooms', id));
-  if (!snapshot.exists()) return null;
-  return { id: snapshot.id, ...snapshot.data() } as Room & { id: string };
-};
