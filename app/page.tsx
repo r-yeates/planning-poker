@@ -46,7 +46,7 @@ const jsonLd = {
         'Room templates',
         'Password-protected rooms',
         'No signup required',
-        'No tracking or analytics',
+        'No advertising or tracking cookies',
         'Rooms deleted when the team leaves',
       ],
       publisher: { '@id': `${SITE_URL}/#org` },

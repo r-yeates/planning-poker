@@ -6,13 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "test:e2e": "playwright test"
+    "lint": "eslint .",
+    "test:e2e": "playwright test",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test:unit": "playwright test --config playwright.unit.config.ts",
+    "check": "npm run typecheck && npm run lint && npm run test:unit"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
     "@opentelemetry/api": "^1.9.1",
     "@tailwindcss/typography": "^0.5.16",
+    "@vercel/analytics": "^2.0.1",
     "canvas-confetti": "^1.9.3",
     "firebase": "^11.9.1",
     "firebase-admin": "^13.8.0",
@@ -23,6 +27,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
     "@playwright/test": "^1.64.1",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^20",

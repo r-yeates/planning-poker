@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(git * --hard*)",
+      "Bash(git clean *)",
+      "Bash(firebase deploy*)",
+      "Bash(npx firebase deploy*)",
+      "Bash(npx firebase-tools deploy*)"
+    ]
+  }
+}

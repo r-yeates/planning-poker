@@ -1,13 +1,14 @@
 # End-to-end tests
 
 ```bash
+npm run test:unit                             # pure helpers only; no Java, browser or servers
 npm run test:e2e                              # everything
 npx playwright test --project=core            # one project
 npx playwright test e2e/voting.spec.ts        # one file
 npx playwright test --ui                      # interactive runner
 ```
 
-Needs Java (for the Firebase emulators). The first run downloads the emulators and Chromium (`npx playwright install chromium`).
+Everything except `test:unit` needs Java 21 or later (for the Firebase emulators). The first run downloads the emulators and Chromium (`npx playwright install chromium`).
 
 ## How it runs
 

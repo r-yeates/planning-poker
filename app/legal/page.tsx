@@ -13,7 +13,7 @@ const CONTACT_EMAIL = 'privacy@sprintro.dev';
 const GOVERNING_LAW_COUNTRY = '[Country]';
 
 // Update this whenever the policy text changes
-const LAST_UPDATED = '11 December 2026';
+const LAST_UPDATED = '22 December 2026';
 
 const H2 = ({ children }: { children: React.ReactNode }) => (
   <h2 className="text-2xl font-semibold text-slate-900 dark:text-[#f1f1f1] mb-4">{children}</h2>
@@ -106,11 +106,21 @@ export default function LegalPage() {
                 <td className={TABLE_CELL}>Deliver the website, prevent abuse (rate limiting) and keep the service secure</td>
                 <td className={TABLE_CELL}>Art. 6(1)(f): our legitimate interest in a secure, working service</td>
               </tr>
+              <tr>
+                <td className={TABLE_CELL}>
+                  Page view statistics (page address without the room code, referring site, approximate location,
+                  browser, operating system and device type)
+                </td>
+                <td className={TABLE_CELL}>Understand how the website is used, with Vercel Web Analytics</td>
+                <td className={TABLE_CELL}>Art. 6(1)(f): our legitimate interest in improving the service</td>
+              </tr>
             </tbody>
           </table>
         </div>
         <P>
-          We do not use analytics, advertising or tracking tools, we do not profile you, and we make no automated
+          Vercel Web Analytics does not use cookies. It tells visits apart using a hash created from the incoming
+          request, not your name or user ID, and it never receives room codes, votes, tickets or chat messages. We do
+          not use advertising or cross-site tracking tools, we do not profile you, and we make no automated
           decisions that have legal or similarly significant effects on you. Please don&apos;t enter sensitive personal
           data (such as health information) in names, tickets or chat.
         </P>
@@ -139,6 +149,7 @@ export default function LegalPage() {
           <li>Rooms with no activity are deleted automatically after 3 days.</li>
           <li>When you leave a room, or the host removes you, your name and votes in that room are deleted.</li>
           <li>IP addresses used for rate limiting are held in memory only, for a few minutes.</li>
+          <li>The visitor sessions used for page view statistics are discarded after 24 hours. The statistics themselves do not identify you.</li>
           <li>Our hosting provider keeps server logs for a short period, normally no more than 30 days.</li>
         </UL>
       </Section>
@@ -152,7 +163,7 @@ export default function LegalPage() {
         </P>
         <UL>
           <li><strong>Google Ireland Ltd / Google LLC (Firebase, Cloud Firestore)</strong>: database and anonymous authentication.</li>
-          <li><strong>Vercel Inc.</strong>: website hosting and delivery.</li>
+          <li><strong>Vercel Inc.</strong>: website hosting and delivery, and page view statistics (Vercel Web Analytics).</li>
         </UL>
         <P>We may also disclose data where we are required to by law, for example under a valid court order.</P>
       </Section>

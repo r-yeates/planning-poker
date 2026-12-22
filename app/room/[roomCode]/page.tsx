@@ -3,6 +3,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, ensureAnonymousAuth } from '@/lib/firebase';
 import { roomAction, RoomApiError } from '@/lib/room-api';
@@ -523,12 +524,12 @@ export default function RoomPage() {
           <p className="text-slate-600 dark:text-[#aaaaaa]">{error}</p>
           {error === 'Room not found' ? (
             <div className="mt-4 flex flex-wrap justify-center gap-3">
-              <a href="/" className="px-4 py-2 bg-[#3b82f6] text-white rounded hover:bg-[#2563eb] shadow-md transition-all duration-200">
+              <Link href="/" className="px-4 py-2 bg-[#3b82f6] text-white rounded hover:bg-[#2563eb] shadow-md transition-all duration-200">
                 Create a room
-              </a>
-              <a href="/" className="px-4 py-2 border border-slate-300 dark:border-[#404040] text-slate-700 dark:text-[#cccccc] rounded hover:bg-slate-50 dark:hover:bg-[#2a2a2a] transition-all duration-200">
+              </Link>
+              <Link href="/" className="px-4 py-2 border border-slate-300 dark:border-[#404040] text-slate-700 dark:text-[#cccccc] rounded hover:bg-slate-50 dark:hover:bg-[#2a2a2a] transition-all duration-200">
                 Back to home
-              </a>
+              </Link>
             </div>
           ) : (
             <button
@@ -859,9 +860,6 @@ export default function RoomPage() {
         {isAdmin && !room.votesRevealed && (
           <div className="flex justify-center sticky bottom-0 z-30 -mx-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50/95 dark:bg-[#0f0f0f]/95 backdrop-blur border-t border-slate-200 dark:border-[#303030] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:p-0 lg:bg-transparent lg:dark:bg-transparent lg:border-0 lg:backdrop-blur-none">
             {(() => {
-                // Check voting status for button styling
-                // const votersOnly = Object.entries(room.participants).filter(([, p]) => p.role !== 'spectator');
-                // const votedIds = Object.keys(room.votes || {});
                 return (
                   <div className="flex flex-col items-center gap-2">
                     <button
@@ -923,7 +921,6 @@ export default function RoomPage() {
           />
         )}        {/* Version Footer */}
         <div className="text-center mt-8 space-y-1">
-          {/* <p className="text-xs text-gray-400 dark:text-gray-500">v{packageJson.version}</p> */}
           <p className="text-xs text-slate-500 dark:text-[#aaaaaa]">
             Press <kbd className="px-2 py-1 text-xs bg-white dark:bg-[#212121] border border-slate-200 dark:border-[#303030] rounded text-slate-600 dark:text-[#aaaaaa]">H</kbd> for keyboard shortcuts
           </p>
@@ -978,7 +975,6 @@ export default function RoomPage() {
         />
       )}
     </div>
-    {/* <PrivacyTermsFooter /> */}
     </>
   );
 }

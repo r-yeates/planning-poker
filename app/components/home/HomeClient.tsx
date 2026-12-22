@@ -145,12 +145,6 @@ export default function HomeClient() {
           <span className="font-semibold text-lg text-slate-900 dark:text-white">Sprintro</span>
         </div>
         <div className="flex items-center gap-1">
-          {/* <Link
-            href="/faq"
-            className="px-3 py-2 text-sm font-medium text-slate-600 dark:text-[#aaaaaa] hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors"
-          >
-            FAQ
-          </Link> */}
           <ThemeToggle />
         </div>
       </header>

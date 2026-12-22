@@ -489,20 +489,6 @@ const VotingTimer = ({ room, isAdmin, compact = false }: VotingTimerProps) => {
           </div>
         </div>
       )}
-
-      {/* Timer Status Text */}
-      {/* {isRunning && (
-        <div className="mt-2 text-center">
-          <p className={`text-sm ${getTimerColor()}`}>
-            {remainingTime <= 30 
-              ? '⚠️ Time running out!'
-              : remainingTime <= 60
-                ? '⏰ One minute remaining'
-                : '⏱️ Timer is running'
-            }
-          </p>
-        </div>
-      )} */}
     </div>
   );
 }
