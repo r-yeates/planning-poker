@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { RoundResult } from '@/lib/firebase';
+import Dialog from './Dialog';
 import { TicketBadge, TicketLink } from './TicketPanel';
 
 interface SessionSummaryProps {
@@ -70,102 +71,80 @@ export default function SessionSummary({ roomCode, history, onClose }: SessionSu
     URL.revokeObjectURL(url);
   };
 
+  const tiles = [
+    { label: 'Estimated', value: totals.estimated, tone: 'text-positive-ink' },
+    { label: 'Skipped', value: totals.unestimated, tone: 'text-ink' },
+    { label: 'Total points', value: totals.hasNumeric ? totals.points : '—', tone: 'text-accent-ink' },
+  ];
+
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="session-summary-title"
-        className="bg-white dark:bg-[#212121] rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#303030]">
-          <h2 id="session-summary-title" className="text-lg font-semibold text-slate-900 dark:text-white">Session Summary</h2>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded transition-colors" aria-label="Close">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 p-5">
-          <div className="text-center p-3 bg-slate-50 dark:bg-[#2a2a2a] rounded-lg">
-            <div className="text-2xl font-bold text-green-600 dark:text-green-400">{totals.estimated}</div>
-            <div className="text-xs text-slate-600 dark:text-[#aaaaaa]">Estimated</div>
-          </div>
-          <div className="text-center p-3 bg-slate-50 dark:bg-[#2a2a2a] rounded-lg">
-            <div className="text-2xl font-bold text-slate-600 dark:text-[#cccccc]">{totals.unestimated}</div>
-            <div className="text-xs text-slate-600 dark:text-[#aaaaaa]">Skipped</div>
-          </div>
-          <div className="text-center p-3 bg-slate-50 dark:bg-[#2a2a2a] rounded-lg">
-            <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{totals.hasNumeric ? totals.points : '—'}</div>
-            <div className="text-xs text-slate-600 dark:text-[#aaaaaa]">Total points</div>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-5">
-          {history.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500 dark:text-[#888888]">
-              No rounds yet. Reveal votes and save an estimate to build the summary.
-            </p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white dark:bg-[#212121]">
-                <tr className="text-left text-xs text-slate-500 dark:text-[#888888] border-b border-slate-200 dark:border-[#303030]">
-                  <th className="py-2 pr-2 font-medium">Ticket</th>
-                  <th className="py-2 px-2 font-medium text-center">Estimate</th>
-                  <th className="py-2 px-2 font-medium hidden sm:table-cell">Votes</th>
-                  <th className="py-2 pl-2 font-medium text-right hidden sm:table-cell">Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#2a2a2a]">
-                {history.map((round, i) => (
-                  <tr key={`${round.completedAt}-${i}`}>
-                    <td className="py-2 pr-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {round.ticket && <TicketBadge ticket={round.ticket} />}
-                        <span className="truncate text-slate-800 dark:text-[#cccccc]">{round.ticket?.title ?? <em className="text-slate-400">No ticket</em>}</span>
-                        {round.ticket?.url && <TicketLink url={round.ticket.url} />}
-                      </div>
-                    </td>
-                    <td className="py-2 px-2 text-center">
-                      {round.finalEstimate === null ? (
-                        <span className="text-xs text-slate-400">skipped</span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-semibold">{round.finalEstimate}</span>
-                      )}
-                    </td>
-                    <td className="py-2 px-2 text-slate-600 dark:text-[#aaaaaa] hidden sm:table-cell">{voteBreakdown(round)}</td>
-                    <td className="py-2 pl-2 text-right text-xs text-slate-500 dark:text-[#888888] hidden sm:table-cell whitespace-nowrap">
-                      {new Date(round.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 p-5 border-t border-slate-200 dark:border-[#303030]">
+    <Dialog
+      title="Session Summary"
+      onClose={onClose}
+      width="max-w-3xl"
+      footer={
+        <>
           {copyFailed && (
-            <span role="alert" className="mr-auto text-xs text-red-600 dark:text-red-400">Couldn&apos;t copy. Use Download CSV instead.</span>
+            <span role="alert" className="mr-auto text-xs text-danger-ink">Couldn&apos;t copy. Use Download CSV instead.</span>
           )}
-          <button
-            onClick={copyTable}
-            disabled={history.length === 0}
-            className="px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-[#404040] text-slate-700 dark:text-[#cccccc] hover:bg-slate-50 dark:hover:bg-[#303030] disabled:opacity-50"
-          >
+          <button onClick={copyTable} disabled={history.length === 0} className="btn btn-outline focus-ring">
             {copied ? 'Copied!' : 'Copy as table'}
           </button>
-          <button
-            onClick={downloadCsv}
-            disabled={history.length === 0}
-            className="px-3 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
-          >
+          <button onClick={downloadCsv} disabled={history.length === 0} className="btn btn-primary focus-ring">
             Download CSV
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
+        {tiles.map(({ label, value, tone }) => (
+          <div key={label} className="rounded-xl bg-surface-sunken p-3">
+            <div className={`text-2xl font-bold tabular-nums ${tone}`}>{value}</div>
+            <div className="text-xs text-muted">{label}</div>
+          </div>
+        ))}
       </div>
-    </div>
+
+      {history.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted">
+          No rounds yet. Reveal votes and save an estimate to build the summary.
+        </p>
+      ) : (
+        <table className="w-full table-fixed text-sm">
+          <thead className="sticky top-0 bg-surface">
+            <tr className="border-b border-border text-left text-xs text-muted">
+              <th className="py-2 pr-2 font-medium">Ticket</th>
+              <th className="w-20 px-2 py-2 text-center font-medium">Estimate</th>
+              <th className="hidden w-32 px-2 py-2 font-medium sm:table-cell">Votes</th>
+              <th className="hidden w-20 py-2 pl-2 text-right font-medium sm:table-cell">Time</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {history.map((round, i) => (
+              <tr key={`${round.completedAt}-${i}`}>
+                <td className="py-2.5 pr-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {round.ticket && <TicketBadge ticket={round.ticket} />}
+                    <span className="truncate text-ink">{round.ticket?.title ?? <em className="text-muted">No ticket</em>}</span>
+                    {round.ticket?.url && <TicketLink url={round.ticket.url} />}
+                  </div>
+                </td>
+                <td className="px-2 py-2.5 text-center">
+                  {round.finalEstimate === null ? (
+                    <span className="text-xs text-muted">skipped</span>
+                  ) : (
+                    <span className="chip border-positive-line bg-positive-soft font-bold text-positive-ink">{round.finalEstimate}</span>
+                  )}
+                </td>
+                <td className="hidden px-2 py-2.5 text-muted sm:table-cell">{voteBreakdown(round)}</td>
+                <td className="hidden whitespace-nowrap py-2.5 pl-2 text-right text-xs text-muted sm:table-cell">
+                  {new Date(round.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Dialog>
   );
 }

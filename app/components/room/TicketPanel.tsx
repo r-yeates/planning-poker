@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useState } from 'react';
+import Icon from './Icon';
 import { parseTicketLine, type Ticket, type TicketSource } from '@/lib/tickets';
 
 const SOURCE_LABELS: Record<TicketSource, string> = {
@@ -14,9 +15,9 @@ const SOURCE_LABELS: Record<TicketSource, string> = {
 export function TicketBadge({ ticket }: { ticket: Pick<Ticket, 'key' | 'source'> }) {
   if (!ticket.key && (!ticket.source || ticket.source === 'link')) return null;
   return (
-    <span className="inline-flex items-center gap-1 shrink-0 px-1.5 py-0.5 rounded text-xs font-mono font-semibold bg-slate-100 dark:bg-[#303030] text-slate-700 dark:text-[#cccccc]">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-sunken px-1.5 py-0.5 font-mono text-xs font-semibold text-ink">
       {ticket.source && ticket.source !== 'link' && (
-        <span className="font-sans font-medium text-slate-500 dark:text-[#888888]">{SOURCE_LABELS[ticket.source]}</span>
+        <span className="font-sans font-medium text-muted">{SOURCE_LABELS[ticket.source]}</span>
       )}
       {ticket.key}
     </span>
@@ -29,14 +30,12 @@ export function TicketLink({ url, className = '' }: { url: string; className?: s
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className={`shrink-0 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 ${className}`}
+      className={`focus-ring shrink-0 rounded text-muted hover:text-accent-ink ${className}`}
       title="Open ticket"
       aria-label="Open ticket in a new tab"
       onClick={(e) => e.stopPropagation()}
     >
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-      </svg>
+      <Icon name="external" />
     </a>
   );
 }
@@ -45,14 +44,12 @@ interface TicketPanelProps {
   ticket: Ticket | null | undefined;
   isAdmin: boolean;
   onSave: (text: string) => Promise<boolean>;
-  /** "hero" is the large headline shown above the voting cards */
-  variant?: 'card' | 'hero';
   /** e.g. "Ticket 3 of 12", shown next to the label when the room is stepping through a backlog */
   position?: string;
 }
 
-function TicketPanel({ ticket, isAdmin, onSave, variant = 'card', position }: TicketPanelProps) {
-  const hero = variant === 'hero';
+/** The ticket being estimated: the headline above the voting cards. */
+function TicketPanel({ ticket, isAdmin, onSave, position }: TicketPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -79,7 +76,7 @@ function TicketPanel({ ticket, isAdmin, onSave, variant = 'card', position }: Ti
           save(draft);
         }}
       >
-        <label htmlFor="ticket-input" className="block text-xs text-slate-500 dark:text-[#888888]">
+        <label htmlFor="ticket-input" className="block text-sm text-muted">
           Paste a Jira, GitHub or Linear link, or type a title
         </label>
         <input
@@ -90,23 +87,23 @@ function TicketPanel({ ticket, isAdmin, onSave, variant = 'card', position }: Ti
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
           placeholder="ABC-123 Add password reset"
-          className="w-full p-2 border border-slate-300 dark:border-[#404040] rounded bg-white dark:bg-[#181818] text-slate-900 dark:text-[#f1f1f1] text-sm focus:ring-1 focus:ring-blue-500 focus:border-transparent"
+          className="input"
         />
         {preview && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-[#aaaaaa] min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 text-xs text-muted">
             <TicketBadge ticket={preview} />
             <span className="truncate">{preview.title}</span>
           </div>
         )}
         <div className="flex items-center gap-2">
-          <button type="submit" disabled={saving} className="px-3 py-1.5 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60">
+          <button type="submit" disabled={saving} className="btn btn-primary focus-ring">
             Save
           </button>
-          <button type="button" onClick={() => setEditing(false)} className="px-3 py-1.5 text-sm rounded text-slate-600 dark:text-[#aaaaaa] hover:bg-slate-100 dark:hover:bg-[#303030]">
+          <button type="button" onClick={() => setEditing(false)} className="btn btn-ghost focus-ring">
             Cancel
           </button>
           {ticket && (
-            <button type="button" disabled={saving} onClick={() => save('')} className="ml-auto px-2 py-1.5 text-xs text-red-600 dark:text-red-400 hover:underline">
+            <button type="button" disabled={saving} onClick={() => save('')} className="btn btn-ghost focus-ring ml-auto text-danger-ink">
               Clear
             </button>
           )}
@@ -116,30 +113,30 @@ function TicketPanel({ ticket, isAdmin, onSave, variant = 'card', position }: Ti
   }
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <div className="text-xs font-medium text-slate-600 dark:text-[#aaaaaa]">
-          Current Ticket
-          {position && <span className="ml-2 font-normal text-slate-500 dark:text-[#aaaaaa]">· {position}</span>}
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+          <span className="font-medium">Current Ticket</span>
+          {position && <span>· {position}</span>}
+          {ticket && (
+            <span className="flex items-center gap-2">
+              <TicketBadge ticket={ticket} />
+              {ticket.url && <TicketLink url={ticket.url} />}
+            </span>
+          )}
         </div>
-        {isAdmin && (
-          <button onClick={startEditing} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">
-            {ticket ? 'Edit' : '+ Set ticket'}
-          </button>
+        {ticket ? (
+          <div className="line-clamp-3 break-words text-lg font-semibold text-ink">{ticket.title}</div>
+        ) : (
+          <div className="text-sm text-muted">
+            {isAdmin ? 'Nothing set — add a ticket so everyone knows what they are estimating.' : 'No ticket set'}
+          </div>
         )}
       </div>
-      {ticket ? (
-        <div className="flex items-start gap-2 min-w-0">
-          <div className="flex-1 min-w-0 space-y-1">
-            <TicketBadge ticket={ticket} />
-            <div className={`${hero ? 'text-lg font-semibold text-slate-900 dark:text-white' : 'text-sm font-medium text-slate-800 dark:text-[#cccccc]'} line-clamp-3 break-words`}>{ticket.title}</div>
-          </div>
-          {ticket.url && <TicketLink url={ticket.url} className="mt-0.5" />}
-        </div>
-      ) : (
-        <div className="text-sm text-slate-600 dark:text-[#aaaaaa]">
-          {isAdmin ? 'Nothing set — add a ticket so everyone knows what they are estimating.' : 'No ticket set'}
-        </div>
+      {isAdmin && (
+        <button onClick={startEditing} className="btn btn-outline focus-ring shrink-0">
+          {ticket ? 'Edit' : '+ Set ticket'}
+        </button>
       )}
     </div>
   );

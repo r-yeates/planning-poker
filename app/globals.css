@@ -10,25 +10,77 @@
   --background-end-rgb: 255, 255, 255;
 }
 
-/* Semantic colour tokens for the room UI. Prefer these (via Tailwind: bg-surface, text-muted, ...) over raw hex values. */
+/*
+ * Semantic colour tokens for the room UI. Prefer these (via Tailwind: bg-surface, text-muted, ...) over raw hex values.
+ * Each tone has: the plain name for solid fills under white text, -soft for tinted backgrounds,
+ * -line for borders on those, and -ink for text. Ink on soft or surface meets WCAG AA in both themes.
+ */
 :root {
+  --color-canvas: #f8fafc;
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
-  --color-surface-sunken: #f8fafc;
+  --color-surface-sunken: #f1f5f9;
+  --color-surface-hover: #e8eef5;
   --color-border: #e2e8f0;
+  --color-border-strong: #94a3b8;
   --color-text: #0f172a;
   --color-muted: #475569;
+
   --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #eff6ff;
+  --color-accent-line: #bfdbfe;
+  --color-accent-ink: #1d4ed8;
+  --color-positive: #15803d;
+  --color-positive-hover: #166534;
+  --color-positive-soft: #f0fdf4;
+  --color-positive-line: #bbf7d0;
+  --color-positive-ink: #166534;
+  --color-warn-soft: #fffbeb;
+  --color-warn-line: #fde68a;
+  --color-warn-ink: #92400e;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-line: #fecaca;
+  --color-danger-ink: #b91c1c;
+  --color-watch-soft: #f5f3ff;
+  --color-watch-line: #ddd6fe;
+  --color-watch-ink: #6d28d9;
 }
 
 .dark {
-  --color-surface: #212121;
-  --color-surface-raised: #303030;
-  --color-surface-sunken: #181818;
-  --color-border: #404040;
+  --color-canvas: #0f0f0f;
+  --color-surface: #1c1c1c;
+  --color-surface-raised: #242424;
+  --color-surface-sunken: #272727;
+  --color-surface-hover: #333333;
+  --color-border: #333333;
+  --color-border-strong: #6b6b6b;
   --color-text: #f1f1f1;
-  --color-muted: #aaaaaa;
-  --color-accent: #3b82f6;
+  --color-muted: #b0b0b0;
+
+  --color-accent: #2563eb;
+  --color-accent-hover: #3b76f0;
+  --color-accent-soft: #18243d;
+  --color-accent-line: #2f4a7d;
+  --color-accent-ink: #93c5fd;
+  --color-positive: #15803d;
+  --color-positive-hover: #178a43;
+  --color-positive-soft: #14281c;
+  --color-positive-line: #2a5236;
+  --color-positive-ink: #86efac;
+  --color-warn-soft: #2b2210;
+  --color-warn-line: #5c4713;
+  --color-warn-ink: #fcd34d;
+  --color-danger: #dc2626;
+  --color-danger-hover: #e03c3c;
+  --color-danger-soft: #331a1a;
+  --color-danger-line: #6b2c2c;
+  --color-danger-ink: #fca5a5;
+  --color-watch-soft: #241d3a;
+  --color-watch-line: #4a3b7c;
+  --color-watch-ink: #c4b5fd;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -53,24 +105,37 @@ body {
 }
 
 @layer components {
+  .panel {
+    @apply rounded-2xl border border-border bg-surface;
+  }
+
   .btn {
-    @apply px-4 py-2 rounded-lg font-medium transition-colors;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
-  
+
   .btn-primary {
-    @apply bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600;
+    @apply bg-accent text-white enabled:hover:bg-accent-hover;
   }
-  
-  .btn-secondary {
-    @apply bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600;
+
+  .btn-positive {
+    @apply bg-positive text-white enabled:hover:bg-positive-hover;
   }
-  
+
   .btn-danger {
-    @apply bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600;
+    @apply bg-danger text-white enabled:hover:bg-danger-hover;
+  }
+
+  .btn-outline {
+    @apply border-border bg-surface text-ink enabled:hover:bg-surface-hover;
   }
 
   .btn-ghost {
-    @apply bg-transparent text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800;
+    @apply bg-transparent text-muted enabled:hover:bg-surface-hover enabled:hover:text-ink;
+  }
+
+  /* Square icon button; combine with .btn and a variant */
+  .btn-icon {
+    @apply h-9 w-9 shrink-0 p-0;
   }
 
   /* Shared keyboard focus ring for buttons and interactive rows */
@@ -79,7 +144,22 @@ body {
   }
 
   .input {
-    @apply px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:focus:ring-blue-400;
+    @apply w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:opacity-50;
+  }
+
+  .chip {
+    @apply inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium;
+  }
+
+  .kbd {
+    @apply inline-flex min-w-[1.75rem] items-center justify-center rounded-md border border-b-2 border-border bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink;
+  }
+
+  /* The deck's card back, also used for the card you picked */
+  .card-back {
+    @apply border-transparent text-white;
+    background-image: linear-gradient(to bottom right, #2563eb, #7c3aed);
+    background-origin: border-box;
   }
 }
 

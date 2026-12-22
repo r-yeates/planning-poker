@@ -31,6 +31,44 @@ test.describe('chat', () => {
     await expect(me(host)).toContainText('Waiting...');
     await expect(host.getByRole('heading', { name: 'Keyboard Shortcuts' })).toHaveCount(0);
   });
+
+  test('new messages still arrive, and count as unread, once the room has more than 100', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const documents = 'projects/demo-sprintro/databases/(default)/documents';
+    const start = Date.now() - 200_000;
+    // "owner" is the emulator's admin token, which skips the security rules
+    const seeded = await request.post(`http://127.0.0.1:8080/v1/${documents}:commit`, {
+      headers: { Authorization: 'Bearer owner' },
+      data: {
+        writes: Array.from({ length: 105 }, (_, i) => ({
+          update: {
+            name: `${documents}/rooms/${code}/messages/seed-${i}`,
+            fields: {
+              userId: { stringValue: 'seed' },
+              name: { stringValue: 'Seed' },
+              text: { stringValue: `seed message ${i}` },
+              timestamp: { integerValue: String(start + i * 1000) },
+            },
+          },
+        })),
+      },
+    });
+    expect(seeded.ok()).toBe(true);
+
+    // Read everything, then go back to People so the next message is unread
+    await openTab(host, 'Chat');
+    await expect(host.getByText('seed message 104', { exact: true })).toBeVisible();
+    await openTab(host, 'People');
+
+    await openTab(guest, 'Chat');
+    const input = guest.getByPlaceholder('Type a message...');
+    await input.fill('number 106');
+    await input.press('Enter');
+
+    await expect(host.getByRole('tab', { name: /^Chat/ })).toHaveText('Chat(1)');
+    await openTab(host, 'Chat');
+    await expect(host.getByText('number 106')).toBeVisible();
+  });
 });
 
 test.describe('sharing', () => {
@@ -100,6 +138,36 @@ test.describe('keyboard shortcuts', () => {
 
     await host.keyboard.press('h');
     await expect(host.getByText('Admin Only')).toBeVisible();
+  });
+
+  test('browser shortcuts and open dialogs do not trigger room shortcuts', async ({ newPlayer }) => {
+    const { host, guest } = await startRoom(newPlayer);
+    await vote(host, 3);
+    const results = host.getByRole('heading', { name: 'Vote Distribution' });
+    const press = (key: string, modifier: 'metaKey' | 'ctrlKey') =>
+      host.evaluate(([k, m]) => {
+        const event = new KeyboardEvent('keydown', { key: k, [m]: true, bubbles: true, cancelable: true });
+        document.body.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, [key, modifier]);
+
+    // Dispatched rather than pressed, so the browser doesn't really reload or save
+    for (const modifier of ['metaKey', 'ctrlKey'] as const) {
+      expect(await press('r', modifier)).toBe(false);
+      expect(await press('s', modifier)).toBe(false);
+    }
+
+    await host.getByTitle('Invite — show QR code and link').click();
+    await host.keyboard.press('r');
+    await host.keyboard.press('s');
+    await host.keyboard.press('Escape');
+    await expect(host.getByRole('dialog')).toBeHidden();
+
+    // A later vote reaching the host shows any stray action would have landed by now
+    await vote(guest, 5);
+    await expect(participant(host, 'Guesty')).toContainText('✓ Voted');
+    await expect(me(host)).toContainText('✓ Voted');
+    await expect(results).toBeHidden();
   });
 
   test('S toggles spectator mode', async ({ newPlayer }) => {

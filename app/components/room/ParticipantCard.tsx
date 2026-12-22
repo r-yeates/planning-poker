@@ -1,7 +1,8 @@
 'use client';
 
 import { memo } from 'react';
-
+import Icon from './Icon';
+import PlayingCard, { cardStateFor } from './PlayingCard';
 import { getAvatarColor, getInitials } from './participant-utils';
 
 interface ParticipantCardProps {
@@ -21,9 +22,13 @@ interface ParticipantCardProps {
   onKick: (participantId: string) => void;
   onMakeHost?: (participantId: string) => void;
   onClearVote?: (participantId: string) => void;
-  isHost: boolean;
 }
 
+// Icon-only where there is a mouse, icon and text on touch screens
+const ACTION = 'btn btn-ghost focus-ring h-9 px-2.5 py-0 text-xs [@media(hover:hover)]:h-7 [@media(hover:hover)]:w-8 [@media(hover:hover)]:px-0';
+const ACTION_LABEL = '[@media(hover:hover)]:sr-only';
+
+/** One seat at the table: who it is on the left, the card they are holding on the right. */
 const ParticipantCard = ({
   participantId,
   participant,
@@ -38,119 +43,74 @@ const ParticipantCard = ({
   onMakeHost,
   onClearVote,
 }: ParticipantCardProps) => {
-    // Determine border color based on voting status
-  const getBorderColor = () => {
-    if (hasVoted && !votesRevealed && participant.role !== 'spectator') {
-      return 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-900/20';
-    }
-    return 'border-gray-200 dark:border-[#404040]';
-  };
-  
-  const getVoteStatusText = () => {
-    if (participant.role === 'spectator') {
-      return null;
-    }
-    
-    if (!isActive && !votesRevealed) {
-      return <div className="text-xs text-slate-500 dark:text-[#888888]">{hasVoted ? '✓ Voted · away' : 'Away'}</div>;
-    }
+  const isSpectator = participant.role === 'spectator';
+  const name = anonymousVoting ? 'Anonymous' : participant.name;
+  const canManage = isAdmin && !isCurrentUser;
 
-    if (!hasVoted) {
-      return votesRevealed
-        ? <div className="text-xs text-slate-500 dark:text-[#888888]">No vote</div>
-        : <div className="text-xs text-slate-600 dark:text-[#aaaaaa]">Waiting...</div>;
-    }
-    
-    if (hasVoted && !votesRevealed) {
-      return <div className="text-xs text-green-700 dark:text-green-400">✓ Voted</div>;
-    }
-    
-    if (votesRevealed && vote !== undefined) {
-      const voteValue = typeof vote === 'string' ? vote : vote.toString();
-      
-      return (
-        <div className="vote-reveal inline-block text-sm font-bold text-blue-600 dark:text-blue-400">
-          {voteValue}
-        </div>
-      );
-    }
-    
-    return null;
+  const status = () => {
+    if (isSpectator) return <span className="text-watch-ink">Spectator</span>;
+    if (votesRevealed) return vote !== undefined ? <span className="sr-only">Voted {vote}</span> : 'No vote';
+    if (!isActive) return hasVoted ? '✓ Voted · away' : 'Away';
+    return hasVoted ? <span className="font-medium text-positive-ink">✓ Voted</span> : 'Waiting...';
   };
 
   return (
-    <div data-testid="participant-card" className={`bg-white dark:bg-[#212121] rounded-lg border p-3 transition-all hover:shadow-md group ${getBorderColor()} ${isActive ? '' : 'opacity-60'}`}>
-      <div className="flex items-start justify-between">
-        <div className="flex-1 min-w-0 flex items-center gap-3">
-          {/* Avatar */}
-          <div className="relative">
-            <span
-              className={`flex items-center justify-center w-9 h-9 rounded-full text-white font-bold text-sm select-none shadow ${getAvatarColor(participantId)}`}
-              aria-label={anonymousVoting ? 'Anonymous participant' : `Avatar for ${participant.name}`}
-            >
-              {anonymousVoting ? '?' : getInitials(participant.name)}
-            </span>
+    <div
+      data-testid="participant-card"
+      className={`group relative rounded-xl border p-2.5 ${isCurrentUser ? 'border-accent-line bg-accent-soft' : 'border-transparent bg-surface-sunken'}`}
+    >
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className={`flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-sm font-bold text-white ${getAvatarColor(participantId, anonymousVoting)} ${isActive ? '' : 'opacity-40 grayscale'}`}
+        >
+          {anonymousVoting ? '?' : getInitials(participant.name)}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-base font-semibold text-ink" title={name}>{name}</span>
+            {isCurrentUser && <span className="shrink-0 text-xs text-muted">(You)</span>}
           </div>
-          <div className="min-w-0">
-            <div className="text-base font-bold text-gray-900 dark:text-white">
-              {anonymousVoting 
-                ? 'Anonymous' 
-                : participant.name
-              }
-              {participant.isHost && (
-                <span className="ml-2 text-xs bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 px-2 py-1 rounded">
-                  Host
-                </span>
-              )}
-              {participant.role === 'spectator' && (
-                <span className="ml-2 text-xs bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 px-2 py-1 rounded">
-                  Spectator
-                </span>
-              )}
-              {isCurrentUser && (
-                <span className="ml-2 text-xs text-blue-600 dark:text-blue-400">(You)</span>
-              )}
-            </div>
-            {getVoteStatusText()}
+          {/* Badge and status share the second line so the name keeps the first to itself */}
+          <div className="flex items-center gap-1.5 text-xs text-muted">
+            {participant.isHost && <span className="chip border-accent-line bg-surface py-0 text-accent-ink">Host</span>}
+            <span>{status()}</span>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          {/* Make Host button: only show if admin, not self, not already host */}
-          {isAdmin && !isCurrentUser && !participant.isHost && onMakeHost && (
-            <button
-              onClick={() => onMakeHost(participantId)}
-              className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 px-2 py-1 text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/50 rounded border border-blue-200 dark:border-blue-800 transition-all"
-              title="Make host"
-            >
-              Make Host
-            </button>
-          )}
-          {/* Clear vote button: only show if admin, not self, has voted, votes not yet revealed */}
-          {isAdmin && !isCurrentUser && hasVoted && !votesRevealed && onClearVote && (
-            <button
-              onClick={() => onClearVote(participantId)}
-              className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 px-2 py-1 text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 rounded border border-amber-200 dark:border-amber-800 transition-all"
-              title="Clear this vote"
-            >
-              Clear Vote
-            </button>
-          )}
-          {isAdmin && !isCurrentUser && (
-            <button
-              onClick={() => onKick(participantId)}
-              className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-red-500 hover:text-red-700 dark:hover:text-red-400 transition-all"
-              title="Remove participant"
-              aria-label={anonymousVoting ? 'Remove participant' : `Remove participant ${participant.name}`}
-            >
-              <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-        </div>
+
+        <PlayingCard state={cardStateFor({ isSpectator, hasVoted, revealed: votesRevealed, vote })} value={vote} />
       </div>
+
+      {canManage && (
+        // Touch: a row of its own. Mouse: floats over the top edge on hover or focus, clear of the name and vote.
+        <div className="mt-2 flex justify-end gap-1 border-t border-border pt-2 [@media(hover:hover)]:absolute [@media(hover:hover)]:-top-3 [@media(hover:hover)]:right-2 [@media(hover:hover)]:z-10 [@media(hover:hover)]:mt-0 [@media(hover:hover)]:rounded-xl [@media(hover:hover)]:border [@media(hover:hover)]:bg-surface-raised [@media(hover:hover)]:p-0.5 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:shadow-md [@media(hover:hover)]:transition-opacity [@media(hover:hover)]:focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100">
+          {!participant.isHost && onMakeHost && (
+            <button type="button" onClick={() => onMakeHost(participantId)} className={ACTION} title="Make host">
+              <Icon name="crown" />
+              <span className={ACTION_LABEL}>Make Host</span>
+            </button>
+          )}
+          {hasVoted && !votesRevealed && onClearVote && (
+            <button type="button" onClick={() => onClearVote(participantId)} className={ACTION} title="Clear this vote">
+              <Icon name="undo" />
+              <span className={ACTION_LABEL}>Clear Vote</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onKick(participantId)}
+            className={`${ACTION} enabled:hover:bg-danger-soft enabled:hover:text-danger-ink`}
+            title="Remove participant"
+            aria-label={anonymousVoting ? 'Remove participant' : `Remove participant ${participant.name}`}
+          >
+            <Icon name="close" />
+            <span className={ACTION_LABEL}>Remove</span>
+          </button>
+        </div>
+      )}
     </div>
   );
-}
+};
 
 export default memo(ParticipantCard);

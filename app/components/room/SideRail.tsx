@@ -40,9 +40,9 @@ export default function SideRail({ panels, ariaLabel = 'Room panels' }: SideRail
   };
 
   return (
-    <div className="space-y-3">
+    <div className="panel">
       {panels.length > 1 && (
-        <div role="tablist" aria-label={ariaLabel} className="flex gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-[#181818]">
+        <div role="tablist" aria-label={ariaLabel} className="flex gap-1 border-b border-border px-2 pt-1">
           {panels.map((panel, index) => {
             const isActive = panel.id === activeId;
             return (
@@ -56,15 +56,13 @@ export default function SideRail({ panels, ariaLabel = 'Room panels' }: SideRail
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => setSelected(panel.id)}
                 onKeyDown={(e) => onKeyDown(e, index)}
-                className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  isActive
-                    ? 'bg-white text-slate-900 shadow dark:bg-[#303030] dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-[#aaaaaa] dark:hover:text-white'
+                className={`focus-ring relative flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium transition-colors after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full ${
+                  isActive ? 'text-ink after:bg-accent' : 'text-muted hover:text-ink'
                 }`}
               >
                 {panel.label}
                 {!!panel.badge && (
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-xs font-bold leading-none text-white">
+                  <span className="rounded-full bg-accent px-1.5 py-0.5 text-xs font-bold leading-none text-white">
                     <span className="sr-only">(</span>{panel.badge}<span className="sr-only">)</span>
                   </span>
                 )}

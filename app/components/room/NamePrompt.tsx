@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import PlayingCard from './PlayingCard';
 
 interface NamePromptProps {
   onSubmit: (name: string, password?: string) => void;
@@ -18,13 +19,17 @@ export default function NamePrompt({ onSubmit, requiresPassword, passwordError, 
     if (passwordError) {
       setError('');
     }
-  }, [passwordError]);  // Initialize name from localStorage
+  }, [passwordError]);
+
+  // Initialize name from localStorage
   useEffect(() => {
     const savedName = localStorage.getItem('userName');
     if (savedName) {
       setName(savedName);
     }
-  }, []);  const handleSubmit = (e: React.FormEvent) => {
+  }, []);
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!name.trim()) {
@@ -42,54 +47,64 @@ export default function NamePrompt({ onSubmit, requiresPassword, passwordError, 
     // Store name in localStorage for future use
     localStorage.setItem('userName', name.trim());
     onSubmit(name.trim(), password.trim() || undefined);
-  };  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-[#212121] rounded-lg p-6 w-full max-w-md">
-        <h2 className="text-2xl font-bold mb-4 text-gray-900 dark:text-white">
-          {requiresPassword ? 'Enter Name & Password' : 'Enter Your Name'}
-        </h2>
-        <p className="text-gray-600 dark:text-[#aaaaaa] mb-4">
-          {requiresPassword 
-            ? 'This room is password-protected. Please enter your name and the room password.'
-            : 'Please enter your name to join the planning poker session.'
-          }
-        </p>
-        
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {(error || passwordError) && (
-            <div className="text-red-600 dark:text-red-400 text-sm">{error || passwordError}</div>
-          )}
-          
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Your name"
-            className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-[#404040] bg-white dark:bg-[#181818] text-gray-900 dark:text-white shadow-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-all"
-            disabled={isLoading}
-            autoFocus
-          />          {requiresPassword && (
+  };
+
+  return (
+    <div className="fixed inset-0 overflow-y-auto bg-canvas">
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div className="panel w-full max-w-md p-6 shadow-xl shadow-slate-900/5 sm:p-8">
+          <div aria-hidden="true" className="mb-5 flex">
+            <span className="-rotate-12"><PlayingCard state="down" /></span>
+            <span className="-ml-3 rotate-6"><PlayingCard state="up" value="5" /></span>
+          </div>
+          <h2 className="text-2xl font-bold text-ink">{requiresPassword ? 'Enter Name & Password' : 'Enter Your Name'}</h2>
+          <p className="mb-6 mt-1 text-sm text-muted">
+            {requiresPassword
+              ? 'This room is password-protected. Please enter your name and the room password.'
+              : 'Please enter your name to join the planning poker session.'}
+          </p>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {(error || passwordError) && (
+              <div role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error || passwordError}</div>
+            )}
+
             <div>
-              <label className="block text-sm text-gray-600 dark:text-[#aaaaaa] mb-1">
-                Password (required)
-              </label>
+              <label htmlFor="join-name" className="mb-1.5 block text-sm font-medium text-ink">Name</label>
               <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Room password"
-                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-[#404040] bg-white dark:bg-[#181818] text-gray-900 dark:text-white shadow-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-all"
+                id="join-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                className="input py-3 text-base"
                 disabled={isLoading}
+                autoFocus
               />
             </div>
-          )}<button
-            type="submit"
-            className="w-full px-4 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-lg font-medium transition-colors"
-            disabled={isLoading || !name.trim() || (requiresPassword && !password.trim())}
-          >
-            {isLoading ? 'Joining...' : 'Join Room'}
-          </button>
-        </form>
+            {requiresPassword && (
+              <div>
+                <label htmlFor="join-password" className="mb-1.5 block text-sm font-medium text-ink">Password (required)</label>
+                <input
+                  id="join-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Room password"
+                  className="input py-3 text-base"
+                  disabled={isLoading}
+                />
+              </div>
+            )}
+            <button
+              type="submit"
+              className="btn btn-primary focus-ring w-full py-3 text-base"
+              disabled={isLoading || !name.trim() || (requiresPassword && !password.trim())}
+            >
+              {isLoading ? 'Joining...' : 'Join Room'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

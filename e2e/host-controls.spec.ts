@@ -36,8 +36,14 @@ test.describe('participant management', () => {
 
   test('a removed participant sees why and cannot rejoin', async ({ newPlayer }) => {
     const { code, host, guest } = await startRoom(newPlayer);
-    await participant(host, 'Guesty').getByRole('button', { name: 'Remove participant' }).click();
+    const remove = participant(host, 'Guesty').getByRole('button', { name: 'Remove participant' });
+    await remove.click();
+    await expect(host.getByRole('alertdialog')).toContainText("They won't be able to rejoin this room.");
+    await confirmDialog(host, 'Cancel');
+    await expectParticipantCount(host, 2);
 
+    await remove.click();
+    await confirmDialog(host, 'Remove');
     await expect(guest.getByRole('heading', { name: 'You were removed' })).toBeVisible();
     await expectParticipantCount(host, 1);
 

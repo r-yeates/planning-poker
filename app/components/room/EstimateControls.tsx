@@ -37,8 +37,8 @@ export default function EstimateControls({ room, isAdmin, onFinalize, onRevote, 
 
   if (!isAdmin) {
     return recorded !== null ? (
-      <div className="text-center text-sm text-slate-700 dark:text-[#cccccc]">
-        Final estimate: <span className="px-2 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold">{recorded}</span>
+      <div className="panel p-4 text-center text-sm text-ink">
+        Final estimate: <span className="chip border-positive-line bg-positive-soft text-sm font-bold text-positive-ink">{recorded}</span>
       </div>
     ) : null;
   }
@@ -51,10 +51,10 @@ export default function EstimateControls({ room, isAdmin, onFinalize, onRevote, 
   };
 
   return (
-    <div aria-busy={saving} className="w-full max-w-2xl mx-auto bg-white dark:bg-[#212121] border border-slate-200 dark:border-[#303030] rounded-lg shadow p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-800 dark:text-[#f1f1f1]">Final estimate</h3>
-        {suggested !== null && <span className="text-xs text-slate-500 dark:text-[#888888]">Suggested: {suggested}</span>}
+    <div aria-busy={saving} className="panel space-y-4 p-4 sm:p-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-base font-semibold text-ink">Final estimate</h3>
+        {suggested !== null && <span className="text-xs text-muted">Suggested: {suggested}</span>}
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Final estimate">
         {options.map((value) => (
@@ -63,40 +63,26 @@ export default function EstimateControls({ room, isAdmin, onFinalize, onRevote, 
             role="radio"
             aria-checked={selected === value}
             onClick={() => setSelected(value)}
-            className={`min-w-[2.75rem] px-3 py-1.5 rounded-lg border text-sm font-semibold transition-colors ${
-              selected === value
-                ? 'bg-blue-600 border-blue-600 text-white'
-                : 'bg-white dark:bg-[#181818] border-slate-200 dark:border-[#404040] text-slate-700 dark:text-[#cccccc] hover:border-blue-400'
+            className={`focus-ring h-14 min-w-[2.75rem] rounded-lg border px-2 text-base font-bold transition-colors ${
+              selected === value ? 'card-back' : 'border-border bg-surface-raised text-ink hover:border-accent hover:text-accent-ink'
             }`}
           >
             {value}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <button
-          onClick={() => save(true)}
-          disabled={saving || selected === null}
-          className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium disabled:opacity-50"
-        >
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => save(true)} disabled={saving || selected === null} className="btn btn-positive focus-ring">
           {saving ? 'Saving…' : hasNext ? 'Save & next ticket' : 'Save & new round'}
         </button>
-        <button
-          onClick={() => save(false)}
-          disabled={saving || selected === null || selected === recorded}
-          className="px-3 py-2 rounded-lg border border-slate-300 dark:border-[#404040] text-sm text-slate-700 dark:text-[#cccccc] hover:bg-slate-50 dark:hover:bg-[#303030] disabled:opacity-50"
-        >
+        <button onClick={() => save(false)} disabled={saving || selected === null || selected === recorded} className="btn btn-outline focus-ring">
           {recorded !== null ? 'Update' : 'Save'}
         </button>
         <span className="flex-1" />
-        <button onClick={onRevote} disabled={saving} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-[#404040] text-sm text-slate-700 dark:text-[#cccccc] hover:bg-slate-50 dark:hover:bg-[#303030] disabled:opacity-50">
-          Re-vote
-        </button>
-        <button onClick={onSkip} disabled={saving} className="px-2 py-2 rounded-lg text-sm text-slate-600 dark:text-[#aaaaaa] hover:underline disabled:opacity-50">
-          {hasNext ? 'Skip to next' : 'New round'}
-        </button>
+        <button onClick={onRevote} disabled={saving} className="btn btn-outline focus-ring">Re-vote</button>
+        <button onClick={onSkip} disabled={saving} className="btn btn-ghost focus-ring">{hasNext ? 'Skip to next' : 'New round'}</button>
       </div>
-      {recorded !== null && <p role="status" className="text-xs text-green-700 dark:text-green-400">Saved as {recorded}.</p>}
+      {recorded !== null && <p role="status" className="text-xs text-positive-ink">Saved as {recorded}.</p>}
     </div>
   );
 }

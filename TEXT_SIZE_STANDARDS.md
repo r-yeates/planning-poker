@@ -9,7 +9,7 @@ The Tailwind text sizes the app uses. Pick the closest match instead of adding a
 | `text-2xl` | 24px | Page titles, the name prompt title, headline values (room code, timer, summary totals) |
 | `text-xl` | 20px | Voting card values |
 | `text-lg` | 18px | Dialog titles, the vote results heading |
-| `text-base` | 16px | Panel headings, participant names, large action buttons |
+| `text-base` | 16px | Panel headings, participant names, the vote on a participant's card, large action buttons |
 | `text-sm` | 14px | Default: body text, buttons, form labels |
 | `text-xs` | 12px | Helper text, badges, keyboard hints |
 

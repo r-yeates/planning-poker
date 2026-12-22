@@ -1,7 +1,11 @@
+// Shades dark enough for white initials to meet WCAG AA
 const AVATAR_COLORS = [
-  'bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-pink-500', 'bg-yellow-500',
-  'bg-red-500', 'bg-indigo-500', 'bg-teal-500', 'bg-orange-500', 'bg-cyan-500',
+  'bg-blue-600', 'bg-green-700', 'bg-purple-600', 'bg-pink-700', 'bg-yellow-700',
+  'bg-red-600', 'bg-indigo-600', 'bg-teal-700', 'bg-orange-700', 'bg-cyan-700',
 ];
+
+/** Used for everyone in anonymous rooms, where a personal colour would give away who is who. */
+const ANONYMOUS_AVATAR_COLOR = 'bg-slate-600';
 
 export function getInitials(name: string) {
   if (!name) return '';
@@ -11,7 +15,8 @@ export function getInitials(name: string) {
 }
 
 /** A stable colour per participant id. */
-export function getAvatarColor(id: string) {
+export function getAvatarColor(id: string, anonymous = false) {
+  if (anonymous) return ANONYMOUS_AVATAR_COLOR;
   let hash = 0;
   for (let i = 0; i < id.length; i++) {
     hash = id.charCodeAt(i) + ((hash << 5) - hash);

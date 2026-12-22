@@ -3,6 +3,7 @@
 import { memo } from 'react';
 import type { Room } from '@/lib/firebase';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
+import Icon from './Icon';
 import SettingSwitch from './SettingSwitch';
 
 interface HostSettingsProps {
@@ -30,43 +31,32 @@ function HostSettings({
   onToggleLock,
 }: HostSettingsProps) {
   return (
-    <div className="border-t border-slate-200 dark:border-[#303030]">
-      <button
-        onClick={onToggleCollapsed}
-        aria-expanded={!collapsed}
-        className="w-full p-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-[#303030] transition-colors"
-      >
-        <h3 className="text-base font-medium text-slate-800 dark:text-[#cccccc]">Room Settings</h3>
-        <svg
-          aria-hidden="true"
-          className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '' : 'rotate-180'}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
+    <div className="border-t border-border">
+      <h3>
+        <button
+          onClick={onToggleCollapsed}
+          aria-expanded={!collapsed}
+          className="focus-ring flex min-h-[44px] w-full items-center justify-between rounded-b-2xl px-4 py-2.5 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-hover"
         >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
+          Room Settings
+          <Icon name="chevronDown" className={`h-4 w-4 text-muted transition-transform ${collapsed ? '' : 'rotate-180'}`} />
+        </button>
+      </h3>
 
       {!collapsed && (
-        <div className="px-3 pb-3 space-y-3 border-t border-slate-200 dark:border-[#303030] pt-3">
-          <div className="space-y-1">
-            <label htmlFor="estimation-scale" className="block text-sm font-medium text-slate-700 dark:text-[#cccccc]">
+        <div className="space-y-1 px-4 pb-3 pt-1">
+          <div className="space-y-1.5 pb-2">
+            <label htmlFor="estimation-scale" className="block text-sm font-medium text-ink">
               Estimation Scale
             </label>
-            <select
-              id="estimation-scale"
-              value={room.scaleType || 'fibonacci'}
-              onChange={(e) => onChangeScale(e.target.value as ScaleType)}
-              className="w-full p-2 border border-slate-300 dark:border-[#404040] rounded bg-white dark:bg-[#181818] text-slate-900 dark:text-[#f1f1f1] focus:ring-1 focus:ring-blue-500 focus:border-transparent text-sm"
-            >
+            <select id="estimation-scale" value={room.scaleType || 'fibonacci'} onChange={(e) => onChangeScale(e.target.value as ScaleType)} className="input">
               {Object.values(ESTIMATION_SCALES).map((scale) => (
                 <option key={scale.type} value={scale.type}>
                   {scale.name}
                 </option>
               ))}
             </select>
-            <p className="text-xs text-slate-600 dark:text-[#aaaaaa]">Changing the scale clears the current votes</p>
+            <p className="text-xs text-muted">Changing the scale clears the current votes</p>
           </div>
 
           <SettingSwitch label="Auto-reveal votes" description="Auto-show when everyone votes" checked={!!room.autoReveal} onChange={onToggleAutoReveal} />

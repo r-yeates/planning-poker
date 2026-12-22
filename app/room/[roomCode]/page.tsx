@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -33,38 +33,61 @@ import TicketPanel from '@/app/components/room/TicketPanel';
 import BacklogPanel from '@/app/components/room/BacklogPanel';
 import EstimateControls from '@/app/components/room/EstimateControls';
 import SessionSummary from '@/app/components/room/SessionSummary';
+import Icon from '@/app/components/room/Icon';
+import PlayingCard from '@/app/components/room/PlayingCard';
 
+// Header buttons collapse to icons on phones
+const TOOLBAR_LABEL = 'sr-only sm:not-sr-only';
+
+// Pinned to the bottom of the screen on phones and tablets, in the flow on desktop
+const ACTION_BAR =
+  'sticky bottom-0 z-30 -mx-4 flex flex-col items-center gap-2 border-t border-border bg-canvas px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:border-0 lg:p-0';
 
 function RoomSkeleton() {
-  const block = 'bg-slate-200 dark:bg-[#303030] rounded animate-pulse';
+  const block = 'bg-surface-hover rounded-lg animate-pulse';
   return (
-    <div className="min-h-screen p-4 sm:p-8 bg-slate-50 dark:bg-[#0f0f0f]" role="status" aria-label="Loading room">
-      <div className="max-w-7xl mx-auto mb-8 flex items-center justify-between">
+    <div className="min-h-screen bg-canvas p-4 sm:px-8 sm:py-6" role="status" aria-label="Loading room">
+      <div className="mx-auto mb-6 flex max-w-7xl items-center justify-between">
         <div className={`${block} h-8 w-36`} />
         <div className={`${block} h-10 w-40`} />
       </div>
-      <div className="max-w-7xl mx-auto grid lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-1 space-y-6">
-          <div className="bg-white dark:bg-[#212121] rounded-lg shadow border border-slate-200 dark:border-[#303030] p-3 space-y-3">
+      <div className="mx-auto grid max-w-7xl gap-4 lg:grid-cols-4 lg:gap-6">
+        <div className="order-2 space-y-4 lg:order-1 lg:col-span-1">
+          <div className="panel space-y-3 p-4">
             <div className={`${block} h-4 w-2/3`} />
-            <div className={`${block} h-16 w-full`} />
+            <div className={`${block} h-2 w-full`} />
           </div>
-          <div className="space-y-3">
+          <div className="panel space-y-2 p-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="bg-white dark:bg-[#212121] rounded-lg border border-slate-200 dark:border-[#303030] p-3 flex items-center gap-3">
-                <div className={`${block} h-8 w-8 rounded-full`} />
+              <div key={i} className="flex items-center gap-3 rounded-xl bg-surface-sunken p-2.5">
+                <div className={`${block} h-10 w-10 rounded-full`} />
                 <div className={`${block} h-4 flex-1`} />
+                <div className={`${block} h-12 w-9`} />
               </div>
             ))}
           </div>
         </div>
-        <div className="lg:col-span-3 grid grid-cols-4 sm:grid-cols-6 gap-3 content-start">
-          {Array.from({ length: 12 }, (_, i) => (
-            <div key={i} className={`${block} h-28`} />
+        <div className="panel order-1 grid grid-cols-4 content-start gap-2.5 p-4 sm:grid-cols-6 sm:p-6 lg:order-2 lg:col-span-3 lg:flex">
+          {Array.from({ length: 11 }, (_, i) => (
+            <div key={i} className={`${block} aspect-[5/7] rounded-xl lg:max-w-[5.5rem] lg:flex-1`} />
           ))}
         </div>
       </div>
       <span className="sr-only">Loading room…</span>
+    </div>
+  );
+}
+
+/** Full-page message for when there is no room to show. */
+function RoomMessage({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
+      <div className="panel w-full max-w-sm p-8 text-center">
+        <div className="mb-4 flex justify-center"><PlayingCard state="up" value="?" size="lg" /></div>
+        <h1 className="mb-1 text-2xl font-bold text-ink">{title}</h1>
+        <p className="text-sm text-muted">{children}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">{actions}</div>
+      </div>
     </div>
   );
 }
@@ -363,8 +386,10 @@ export default function RoomPage() {
     }
   }, [userId, roomId, room]);
 
-  const handleKickParticipant = (participantId: string) => {
-    if (!isAdmin) return;
+  const handleKickParticipant = async (participantId: string) => {
+    if (!isAdmin || !room) return;
+    const name = room.anonymousVoting ? 'this participant' : room.participants[participantId]?.name ?? 'this participant';
+    if (!(await confirm({ title: `Remove ${name}?`, message: "They won't be able to rejoin this room.", confirmLabel: 'Remove', destructive: true }))) return;
     return runAction('kick', { targetId: participantId }, 'Could not remove that participant.');
   };
 
@@ -499,18 +524,9 @@ export default function RoomPage() {
 
   if (wasRemoved) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="text-center max-w-sm">
-          <h1 className="text-2xl font-bold mb-2 text-slate-900 dark:text-[#f1f1f1]">You were removed</h1>
-          <p className="text-slate-600 dark:text-[#aaaaaa]">The host removed you from this room, so you can&apos;t rejoin it.</p>
-          <button
-            onClick={() => router.push('/')}
-            className="mt-4 px-4 py-2 bg-[#3b82f6] text-white rounded hover:bg-[#2563eb] shadow-md transition-all duration-200"
-          >
-            Back to home
-          </button>
-        </div>
-      </div>
+      <RoomMessage title="You were removed" actions={<button onClick={() => router.push('/')} className="btn btn-primary focus-ring">Back to home</button>}>
+        The host removed you from this room, so you can&apos;t rejoin it.
+      </RoomMessage>
     );
   }
 
@@ -518,31 +534,24 @@ export default function RoomPage() {
 
   if (error && !isLeavingRoom) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-red-600 mb-2">Error</h1>
-          <p className="text-slate-600 dark:text-[#aaaaaa]">{error}</p>
-          {error === 'Room not found' ? (
-            <div className="mt-4 flex flex-wrap justify-center gap-3">
-              <Link href="/" className="px-4 py-2 bg-[#3b82f6] text-white rounded hover:bg-[#2563eb] shadow-md transition-all duration-200">
-                Create a room
-              </Link>
-              <Link href="/" className="px-4 py-2 border border-slate-300 dark:border-[#404040] text-slate-700 dark:text-[#cccccc] rounded hover:bg-slate-50 dark:hover:bg-[#2a2a2a] transition-all duration-200">
-                Back to home
-              </Link>
-            </div>
+      <RoomMessage
+        title="Error"
+        actions={
+          error === 'Room not found' ? (
+            <>
+              <Link href="/" className="btn focus-ring bg-accent text-white hover:bg-accent-hover">Create a room</Link>
+              <Link href="/" className="btn focus-ring border-border text-ink hover:bg-surface-hover">Back to home</Link>
+            </>
           ) : (
-            <button
-              onClick={() => window.location.reload()}
-              className="mt-4 px-4 py-2 bg-[#3b82f6] text-white rounded hover:bg-[#2563eb] shadow-md hover:shadow-lg transition-all duration-200"
-            >
-              Try Again
-            </button>
-          )}
-        </div>
-      </div>
+            <button onClick={() => window.location.reload()} className="btn btn-primary focus-ring">Try Again</button>
+          )
+        }
+      >
+        {error}
+      </RoomMessage>
     );
   }
+
   if (showNamePrompt) {
     const isCreator = sessionStorage.getItem('roomCreator') === room?.roomCode;
     const requiresPassword = needsPassword || (!!room?.hasPassword && !isCreator);
@@ -557,186 +566,113 @@ export default function RoomPage() {
     );
   }
 
-  if (!room) return <RoomSkeleton />;  // Room age warning (> 24 hours)
+  if (!room) return <RoomSkeleton />;
+
+  // Room age warning (> 24 hours)
   const createdAtMs = room.createdAt
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ? (typeof (room.createdAt as any).toMillis === 'function' ? (room.createdAt as any).toMillis() : new Date(room.createdAt as string | Date).getTime())
     : 0;
   const isRoomOld = createdAtMs > 0 && Date.now() - createdAtMs > 24 * 60 * 60 * 1000;
 
+  const me = userId ? room.participants[userId] : undefined;
+  const isSpectating = me?.role === 'spectator';
+  const readyToReveal = allVotersHaveVoted && !room.autoReveal;
+
   return (
-    <>
-    <div className="min-h-screen p-4 sm:p-8 bg-slate-50 dark:bg-[#0f0f0f]">
-      {/* Header - Wide Container */}
-      <div className="max-w-7xl mx-auto mb-8">
-        {/* Header with theme toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-y-3 gap-x-2">
-          <div className="flex items-center gap-3">
-            <span className="relative w-8 h-8">
-              <Image src="/logo-dark.png" alt="Sprintro Logo" width={32} height={32} className="rounded-lg block dark:hidden" />
-              <Image src="/logo.png" alt="Sprintro Logo" width={32} height={32} className="rounded-lg hidden dark:block" />
-            </span>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f1f1]">Sprintro</h1>
-          </div>
-            {/* Room Info and Admin Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <ThemeToggle />
-            
-            {/* Timer Button - Show to everyone when running, admin controls when not */}
-            {hasJoined && roomId && (
-              <VotingTimer
-                room={room}
-                roomId={roomId}
-                isAdmin={isAdmin}
-                compact={true}
-              />
-            )}
-            
-            <button
-              onClick={() => setShowShareModal(true)}
-              className="flex items-center gap-2 px-3 py-2 h-10 rounded-lg border bg-white dark:bg-[#212121] border-slate-200 dark:border-[#303030] text-slate-600 dark:text-[#aaaaaa] hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#303030] transition-colors"
-              title="Invite — show QR code and link"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.213 9.787a3.391 3.391 0 0 0-4.795 0l-3.425 3.426a3.39 3.39 0 0 0 4.795 4.794l.321-.304m-.321-4.49a3.39 3.39 0 0 0 4.795 0l3.424-3.426a3.39 3.39 0 0 0-4.794-4.795l-1.028.961" />
-              </svg>
-              <span className="text-sm hidden sm:inline">Invite</span>
-              <span className="text-sm font-mono font-bold">{room?.roomCode}</span>
-              {room?.hasPassword && (
-                <><span className="sr-only">Password protected</span>
-                <svg aria-hidden="true" className="w-3 h-3 text-yellow-600 dark:text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg></>
-              )}
-              {room?.anonymousVoting && (
-                <><span className="sr-only">Anonymous voting on</span>
-                <svg aria-hidden="true" className="w-3 h-3 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg></>
-              )}
-              {room?.isLocked && (
-                <><span className="sr-only">Room locked</span>
-                <svg aria-hidden="true" className="w-3 h-3 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg></>
-              )}
-              <svg aria-hidden="true" className="w-3 h-3 text-slate-400 dark:text-[#aaaaaa]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4H8a2 2 0 00-2 2v2M4 12v4a2 2 0 002 2h2M12 20h4a2 2 0 002-2v-2M20 12V8a2 2 0 00-2-2h-2M9 9h1v1H9zM9 14h1v1H9zM14 9h1v1h-1z" />
-                </svg>
-            </button>
-
-            {/* Session summary */}
-            {FEATURES.sessionSummary && hasJoined && (
-              <button
-                onClick={() => setShowSummary(true)}
-                className="flex items-center gap-2 px-3 py-2 h-10 rounded-lg border bg-white dark:bg-[#212121] border-slate-200 dark:border-[#303030] text-slate-600 dark:text-[#aaaaaa] hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#303030] transition-colors"
-                title="Session summary and export"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-                </svg>
-                <span className="text-sm hidden sm:inline">Summary</span>
-                {(room.roundHistory?.length ?? 0) > 0 && (
-                  <span className="text-xs font-semibold px-1.5 rounded-full bg-slate-100 dark:bg-[#303030]">{room.roundHistory?.length}</span>
-                )}
-              </button>
-            )}
-
-            {/* Spectator Toggle */}
-            {userId && room?.participants[userId] && (
-              <button
-                onClick={handleRoleToggle}
-                className={`flex items-center gap-2 px-3 py-2 h-10 rounded-lg border transition-colors ${
-                  room.participants[userId].role === 'spectator'
-                    ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-200 dark:border-purple-700 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/50'
-                    : 'bg-white dark:bg-[#212121] border-slate-200 dark:border-[#303030] text-slate-600 dark:text-[#aaaaaa] hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#303030]'
-                }`}
-                title={room.participants[userId].role === 'spectator' ? 'Switch to Voting Mode' : 'Switch to Spectator Mode'}
-                aria-pressed={room.participants[userId].role === 'spectator'}
-              >
-                {room.participants[userId].role === 'spectator' ? (
-                  <>
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
-                    <span className="text-sm">Spectating</span>
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
-                    <span className="text-sm">Voting</span>
-                  </>
-                )}
-              </button>            )}
-            
-            
-            
-            <button
-              onClick={handleLeaveRoom}
-              className="flex items-center gap-2 px-3 py-2 h-10 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#212121] text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors focus-ring"
-              title="Leave Room"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                <polyline points="16,17 21,12 16,7"/>
-                <line x1="21" y1="12" x2="9" y2="12"/>
-              </svg>
-              <span className="text-sm">Leave</span>
-            </button>
-          </div>
+    <div className="min-h-screen bg-canvas p-4 sm:px-8 sm:py-6">
+      <header className="mx-auto mb-4 flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:mb-6">
+        <div className="flex items-center gap-2.5">
+          <span className="relative h-8 w-8">
+            <Image src="/logo-dark.png" alt="Sprintro Logo" width={32} height={32} className="block rounded-lg dark:hidden" />
+            <Image src="/logo.png" alt="Sprintro Logo" width={32} height={32} className="hidden rounded-lg dark:block" />
+          </span>
+          <h1 className="text-2xl font-bold text-ink">Sprintro</h1>
         </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <ThemeToggle />
 
-      {/* Room age warning */}
+          {hasJoined && roomId && <VotingTimer room={room} isAdmin={isAdmin} />}
+
+          <button onClick={() => setShowShareModal(true)} className="btn btn-outline focus-ring h-10 px-2.5 sm:px-3" title="Invite — show QR code and link">
+            <Icon name="link" />
+            <span className={TOOLBAR_LABEL}>Invite</span>
+            <span className="font-mono font-bold">{room.roomCode}</span>
+            {room.hasPassword && (
+              <><span className="sr-only">Password protected</span><Icon name="key" className="h-3.5 w-3.5 text-warn-ink" /></>
+            )}
+            {room.anonymousVoting && (
+              <><span className="sr-only">Anonymous voting on</span><Icon name="person" className="h-3.5 w-3.5 text-watch-ink" /></>
+            )}
+            {room.isLocked && (
+              <><span className="sr-only">Room locked</span><Icon name="lock" className="h-3.5 w-3.5 text-danger-ink" /></>
+            )}
+          </button>
+
+          {FEATURES.sessionSummary && hasJoined && (
+            <button onClick={() => setShowSummary(true)} className="btn btn-outline focus-ring h-10 px-2.5 sm:px-3" title="Session summary and export">
+              <Icon name="summary" />
+              <span className={TOOLBAR_LABEL}>Summary</span>
+              {(room.roundHistory?.length ?? 0) > 0 && (
+                <span className="rounded-full bg-surface-sunken px-1.5 text-xs font-semibold">{room.roundHistory?.length}</span>
+              )}
+            </button>
+          )}
+
+          {me && (
+            <button
+              onClick={handleRoleToggle}
+              className={`btn focus-ring h-10 px-2.5 sm:px-3 ${isSpectating ? 'border-watch-line bg-watch-soft text-watch-ink' : 'btn-outline'}`}
+              title={isSpectating ? 'Switch to Voting Mode' : 'Switch to Spectator Mode'}
+              aria-pressed={isSpectating}
+            >
+              <Icon name={isSpectating ? 'eye' : 'hand'} />
+              <span className={TOOLBAR_LABEL}>{isSpectating ? 'Spectating' : 'Voting'}</span>
+            </button>
+          )}
+
+          <button
+            onClick={handleLeaveRoom}
+            className="btn btn-outline focus-ring h-10 px-2.5 sm:px-3 text-danger-ink enabled:hover:border-danger-line enabled:hover:bg-danger-soft"
+            title="Leave Room"
+          >
+            <Icon name="leave" />
+            <span className={TOOLBAR_LABEL}>Leave</span>
+          </button>
+        </div>
+      </header>
+
       {isRoomOld && (
-        <div className="max-w-7xl mx-auto mb-4">
-          <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-lg text-sm text-amber-800 dark:text-amber-300">
-            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-            </svg>
-            This room is over 24 hours old and may be stale. Consider creating a new room for your session.
-          </div>
+        <div className="mx-auto mb-4 flex max-w-7xl items-center gap-2.5 rounded-xl border border-warn-line bg-warn-soft px-4 py-2.5 text-sm text-warn-ink">
+          <Icon name="alert" />
+          This room is over 24 hours old and may be stale. Consider creating a new room for your session.
         </div>
       )}
 
-      {/* Body Content - 2 Column Layout */}
-      <div className="max-w-7xl mx-auto">        <div className="grid lg:grid-cols-4 gap-6">          {/* Left Column - Voting Info & Participants */}
-          <div className="lg:col-span-1 space-y-6 order-2 lg:order-1">
-            {/* Vote Progress, Current Ticket & Room Settings - Combined */}
-            <div className="bg-white dark:bg-[#212121] rounded-lg shadow border border-slate-200 dark:border-[#303030]">
-              {/* Vote Progress */}
-              <div className="px-3 py-2">
-                <VoteProgressIndicator room={room} compact={true} showDetails={false} />
+      {/* On phones the voting column comes first */}
+      <main className="mx-auto grid max-w-7xl gap-4 lg:grid-cols-4 lg:gap-6">
+          <div className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-1">
+            <div className="panel">
+              <div className="p-4">
+                <VoteProgressIndicator room={room} />
               </div>
-              
+
               {/* Read-only summary of the room's settings for everyone but the host */}
               {!isAdmin && (
-                <div className="px-3 py-2 border-t border-slate-200 dark:border-[#303030] flex flex-wrap gap-1.5" aria-label="Room settings">
+                <div className="flex flex-wrap gap-1.5 border-t border-border px-4 py-3" aria-label="Room settings">
                   {[
                     { label: ESTIMATION_SCALES[room.scaleType || 'fibonacci'].name, on: true },
                     { label: 'Auto-reveal', on: !!room.autoReveal },
                     { label: 'Anonymous voting', on: !!room.anonymousVoting },
                     { label: 'Locked', on: !!room.isLocked },
                   ].map(({ label, on }) => (
-                    <span
-                      key={label}
-                      className={`text-xs px-2 py-0.5 rounded-full border ${
-                        on
-                          ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700/50 text-blue-700 dark:text-blue-300'
-                          : 'bg-slate-50 dark:bg-[#181818] border-slate-200 dark:border-[#303030] text-slate-400 dark:text-[#777777] line-through'
-                      }`}
-                    >
+                    <span key={label} className={`chip ${on ? 'border-accent-line bg-accent-soft text-accent-ink' : 'border-border text-muted line-through'}`}>
                       {label}
                     </span>
                   ))}
                 </div>
               )}
 
-              {/* Room Settings - Only for Admin Users */}
               {isAdmin && (
                 <HostSettings
                   room={room}
@@ -751,7 +687,7 @@ export default function RoomPage() {
                 />
               )}
             </div>
-            
+
             {/* People / Backlog / Chat — one tabbed panel instead of a long stack */}
             <SideRail
               ariaLabel="Room panels"
@@ -797,7 +733,6 @@ export default function RoomPage() {
                       badge: chatUnread,
                       render: (active: boolean) => (
                         <RoomChat
-                          embedded
                           active={active}
                           onUnreadChange={setChatUnread}
                           roomId={roomId}
@@ -811,127 +746,82 @@ export default function RoomPage() {
             />
           </div>
 
-          {/* Right Column - Game Content (Large) */}
-          <div className="lg:col-span-3 space-y-6 order-1 lg:order-2">
-        {/* Current ticket — the headline of the voting area */}
-        {FEATURES.ticketEntry && (room.ticket || isAdmin) && (
-          <div className="bg-white dark:bg-[#212121] rounded-lg shadow border border-slate-200 dark:border-[#303030] p-4">
-            <TicketPanel
-              variant="hero"
-              ticket={room.ticket}
-              isAdmin={isAdmin}
-              onSave={handleSetTicket}
-              position={room.ticketIndex != null && (room.backlog?.length ?? 0) > 0 ? `Ticket ${room.ticketIndex + 1} of ${room.backlog?.length}` : undefined}
-            />
-          </div>
-        )}
+          <div className="order-1 min-w-0 space-y-4 lg:order-2 lg:col-span-3">
+            {/* Current ticket — the headline of the voting area */}
+            {FEATURES.ticketEntry && (room.ticket || isAdmin) && (
+              <div className="panel p-4 sm:px-6">
+                <TicketPanel
+                  ticket={room.ticket}
+                  isAdmin={isAdmin}
+                  onSave={handleSetTicket}
+                  position={room.ticketIndex != null && (room.backlog?.length ?? 0) > 0 ? `Ticket ${room.ticketIndex + 1} of ${room.backlog?.length}` : undefined}
+                />
+              </div>
+            )}
 
-        {/* Alone in the room: nudge the host to invite the team */}
-        {isAdmin && Object.keys(room.participants).length === 1 && !room.votesRevealed && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-900/20 p-4">
-            <div>
-              <p className="text-sm font-semibold text-blue-900 dark:text-blue-200">You&apos;re the only one here</p>
-              <p className="text-sm text-blue-800 dark:text-blue-300">Share the room code <span className="font-mono font-bold">{room.roomCode}</span> or its QR code so your team can join.</p>
+            {/* Alone in the room: nudge the host to invite the team */}
+            {isAdmin && Object.keys(room.participants).length === 1 && !room.votesRevealed && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-line bg-accent-soft p-4 text-sm sm:px-6">
+                <div>
+                  <p className="font-semibold text-ink">You&apos;re the only one here</p>
+                  <p className="text-muted">Share the room code <span className="font-mono font-bold text-ink">{room.roomCode}</span> or its QR code so your team can join.</p>
+                </div>
+                <button onClick={() => setShowShareModal(true)} className="btn btn-primary focus-ring">
+                  Invite your team
+                </button>
+              </div>
+            )}
+
+            {/* Phone-only glance at who has voted; the full list is in the People tab */}
+            <div className="lg:hidden">
+              <ParticipantStrip room={room} userId={userId} now={now} />
             </div>
-            <button onClick={() => setShowShareModal(true)} className="btn btn-primary text-sm focus-ring">
-              Invite your team
-            </button>
+
+            {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
+            {room.votesRevealed ? (
+              <VoteStats room={room} userId={userId ?? ''} />
+            ) : (
+              <VotingCards room={room} userId={userId} selectedCard={selectedCard} onVote={handleVote} />
+            )}
+
+            {isAdmin && !room.votesRevealed && (
+              <div className={ACTION_BAR}>
+                <button onClick={handleReveal} className={`btn focus-ring w-full py-3 text-base sm:w-auto sm:min-w-[16rem] ${readyToReveal ? 'btn-positive font-bold' : 'btn-primary'}`}>
+                  {readyToReveal ? <><Icon name="check" className="h-5 w-5" /> All Voted - Reveal Now!</> : 'Reveal Votes'}
+                </button>
+                {readyToReveal && <p className="text-sm font-medium text-positive-ink">Everyone has voted! Click to reveal.</p>}
+                {!allVotersHaveVoted && (
+                  <p className="text-sm text-muted">{voterCount === 0 ? 'No voters in room' : `${votedCount} of ${voterCount} voted`}</p>
+                )}
+              </div>
+            )}
+
+            {!isAdmin && !room.votesRevealed && (
+              <p role="status" className={`text-center text-sm text-muted ${ACTION_BAR}`}>
+                {allVotersHaveVoted ? 'Everyone has voted — waiting for the host to reveal' : 'Waiting for the host to reveal votes'}
+              </p>
+            )}
+
+            {/* After reveal: host records the agreed estimate; everyone sees it once saved */}
+            {room.votesRevealed && !FEATURES.finalEstimates && isAdmin && (
+              <div className={ACTION_BAR}>
+                <button onClick={handleReset} className="btn btn-primary focus-ring w-full py-3 text-base sm:w-auto sm:min-w-[16rem]">
+                  New Round
+                </button>
+              </div>
+            )}
+            {room.votesRevealed && FEATURES.finalEstimates && (
+              <EstimateControls room={room} isAdmin={isAdmin} onFinalize={handleFinalize} onRevote={handleRevote} onSkip={handleReset} />
+            )}
+
+            {/* Pointless on a touch screen with no keyboard */}
+            <p className="pt-2 text-center text-xs text-muted [@media(hover:none)]:hidden">
+              Press <kbd className="kbd">H</kbd> for keyboard shortcuts
+            </p>
           </div>
-        )}
+      </main>
 
-        {/* Phone-only glance at who has voted; the full list is in the People tab */}
-        <div className="lg:hidden">
-          <ParticipantStrip room={room} userId={userId} now={now} />
-        </div>
-
-        {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
-        {room.votesRevealed ? (
-          <VoteStats room={room} userId={userId ?? ''} />
-        ) : (
-          <VotingCards
-            room={room}
-            userId={userId}
-            selectedCard={selectedCard}
-            onVote={handleVote}
-          />
-        )}
-
-        {/* Admin Voting Controls */}
-        {isAdmin && !room.votesRevealed && (
-          <div className="flex justify-center sticky bottom-0 z-30 -mx-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50/95 dark:bg-[#0f0f0f]/95 backdrop-blur border-t border-slate-200 dark:border-[#303030] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:p-0 lg:bg-transparent lg:dark:bg-transparent lg:border-0 lg:backdrop-blur-none">
-            {(() => {
-                return (
-                  <div className="flex flex-col items-center gap-2">
-                    <button
-                      onClick={handleReveal}
-                      className={`px-8 py-3 text-base font-medium rounded-lg transition-all duration-300 ${
-                        allVotersHaveVoted && !room.autoReveal
-                          ? 'bg-green-600 hover:bg-green-700 text-white motion-safe:animate-pulse shadow-lg'
-                          : 'btn btn-primary'
-                      }`}
-                    >
-                      {allVotersHaveVoted && !room.autoReveal ? (
-                        <span className="flex items-center gap-2">
-                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                          </svg>
-                          <b>All Voted - Reveal Now!</b>
-                        </span>
-                      ) : (
-                        'Reveal Votes'
-                      )}
-                    </button>
-                    {allVotersHaveVoted && !room.autoReveal && (
-                      <p className="text-sm text-green-600 dark:text-green-400 font-medium">
-                        Everyone has voted! Click to reveal.
-                      </p>
-                    )}
-                    {!allVotersHaveVoted && (
-                      <p className="text-sm text-slate-500 dark:text-[#aaaaaa]">
-                        {voterCount === 0 ? 'No voters in room' : `${votedCount} of ${voterCount} voted`}
-                      </p>
-                    )}
-                  </div>
-                );
-              })()}
-          </div>
-        )}
-
-        {!isAdmin && !room.votesRevealed && (
-          <p role="status" className="text-center text-sm text-slate-600 dark:text-[#aaaaaa] sticky bottom-0 z-30 -mx-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50/95 dark:bg-[#0f0f0f]/95 backdrop-blur border-t border-slate-200 dark:border-[#303030] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:p-0 lg:bg-transparent lg:dark:bg-transparent lg:border-0 lg:backdrop-blur-none">
-            {allVotersHaveVoted ? 'Everyone has voted — waiting for the host to reveal' : 'Waiting for the host to reveal votes'}
-          </p>
-        )}
-
-        {/* After reveal: host records the agreed estimate; everyone sees it once saved */}
-        {room.votesRevealed && !FEATURES.finalEstimates && isAdmin && (
-          <div className="flex justify-center sticky bottom-0 z-30 -mx-4 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-slate-50/95 dark:bg-[#0f0f0f]/95 backdrop-blur border-t border-slate-200 dark:border-[#303030] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:p-0 lg:bg-transparent lg:dark:bg-transparent lg:border-0 lg:backdrop-blur-none">
-            <button onClick={handleReset} className="btn btn-secondary px-8 py-3 text-base">
-              New Round
-            </button>
-          </div>
-        )}
-        {room.votesRevealed && FEATURES.finalEstimates && (
-          <EstimateControls
-            room={room}
-            isAdmin={isAdmin}
-            onFinalize={handleFinalize}
-            onRevote={handleRevote}
-            onSkip={handleReset}
-          />
-        )}        {/* Version Footer */}
-        <div className="text-center mt-8 space-y-1">
-          <p className="text-xs text-slate-500 dark:text-[#aaaaaa]">
-            Press <kbd className="px-2 py-1 text-xs bg-white dark:bg-[#212121] border border-slate-200 dark:border-[#303030] rounded text-slate-600 dark:text-[#aaaaaa]">H</kbd> for keyboard shortcuts
-          </p>
-        </div>
-
-        {/* End Right Column */}
-          </div>
-        
-        {/* End 2-Column Grid */}
-        </div>
-      </div>      {confirmDialog}
+      {confirmDialog}
 
       {toastRegion}
 
@@ -952,16 +842,6 @@ export default function RoomPage() {
         />
       )}
 
-      {/* Name Prompt Modal */}
-      {showNamePrompt && room && (
-        <NamePrompt
-          onSubmit={handleNameSubmit}
-          isLoading={joining}
-          requiresPassword={needsPassword || (!!room?.hasPassword && sessionStorage.getItem('roomCreator') !== room.roomCode)}
-          passwordError={passwordError}
-        />
-      )}
-
       {/* Keyboard Shortcuts Help */}
       {hasJoined && room && userId && (
         <KeyboardShortcuts
@@ -975,6 +855,5 @@ export default function RoomPage() {
         />
       )}
     </div>
-    </>
   );
 }

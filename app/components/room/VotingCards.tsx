@@ -4,6 +4,7 @@ import { memo } from 'react';
 
 import { ESTIMATION_SCALES, SCALE_TOOLTIPS } from '@/lib/estimation-scales';
 import type { Room } from '@/lib/firebase';
+import Icon from './Icon';
 
 interface VotingCardsProps {
   room: Room;
@@ -12,79 +13,60 @@ interface VotingCardsProps {
   onVote: (value: number | string) => void;
 }
 
-const VotingCards = ({
-  room,
-  userId,
-  selectedCard,
-  onVote
-}: VotingCardsProps) => {
-  // Check if user is spectator
+const NOTICE = 'flex items-center gap-2.5 rounded-xl border border-watch-line bg-watch-soft px-3 py-2.5 text-sm font-medium text-watch-ink';
+
+/** Your hand. Replaced by the results once votes are revealed. */
+const VotingCards = ({ room, userId, selectedCard, onVote }: VotingCardsProps) => {
   const isSpectator = userId && room?.participants[userId]?.role === 'spectator';
+  const scale = room.scaleType || 'fibonacci';
 
   return (
-    <div className="space-y-4">
-      {/* Anonymous Voting Indicator */}
+    <div className="panel space-y-4 p-4 sm:p-6">
       {room.anonymousVoting && (
-        <div className="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 p-3 rounded-lg">
-          <div className="flex items-center gap-2 text-purple-700 dark:text-purple-300">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-            </svg>
-            <span className="text-sm font-medium">Anonymous voting is active - participant names are hidden</span>
-          </div>
+        <div className={NOTICE}>
+          <Icon name="person" className="h-5 w-5" />
+          Anonymous voting is active - participant names are hidden
         </div>
       )}
 
-      {/* Voting Cards or Spectator Message */}
       {isSpectator ? (
-        <div className="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 p-3 rounded-lg">
-          <div className="flex items-center gap-2 text-purple-700 dark:text-purple-300">
-            <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-            </svg>
-            <span className="text-sm font-medium">You&apos;re in spectator mode - you can observe but cannot vote</span>
-          </div>
+        <div className={NOTICE}>
+          <Icon name="eye" className="h-5 w-5" />
+          You&apos;re in spectator mode - you can observe but cannot vote
         </div>
       ) : (
         <div>
-          <h2 className="mb-2 text-sm font-semibold text-slate-700 dark:text-[#cccccc]">
-            {room.votesRevealed ? 'Votes are revealed' : 'Pick your estimate'}
-          </h2>
+          <h2 className="mb-4 text-base font-semibold text-ink">Pick your estimate</h2>
           <div
             role="group"
             aria-label="Your estimate"
-            className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-11 gap-2"
+            className="mx-auto grid max-w-xl grid-cols-4 gap-2.5 sm:grid-cols-6 lg:flex lg:max-w-none lg:justify-center"
           >
-            {(() => {
-              const currentScale = room.scaleType || 'fibonacci';
-              const tooltips = SCALE_TOOLTIPS[currentScale];
-
-              return ESTIMATION_SCALES[currentScale].values.map((value: number | string) => (
+            {ESTIMATION_SCALES[scale].values.map((value) => {
+              const selected = selectedCard === value;
+              return (
                 <button
                   key={value}
+                  type="button"
                   onClick={() => onVote(value)}
-                  aria-pressed={selectedCard === value}
-                  className={`aspect-[2/3] min-h-[64px] rounded-lg shadow transition-transform border focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0f0f0f] ${
-                    room.votesRevealed
-                      ? 'opacity-60 cursor-not-allowed'
-                      : 'motion-safe:hover:scale-105'
-                  } ${
-                    selectedCard === value
-                      ? 'bg-blue-500 text-white border-blue-600 dark:bg-blue-600 dark:border-blue-500'
-                      : 'bg-white dark:bg-[#212121] hover:bg-gray-50 dark:hover:bg-[#2a2a2a] text-gray-900 dark:text-white border-gray-200 dark:border-[#404040]'
+                  aria-pressed={selected}
+                  title={room.showTooltips ? SCALE_TOOLTIPS[scale][value] : undefined}
+                  className={`focus-ring relative flex aspect-[5/7] items-center justify-center rounded-xl border text-xl font-bold transition duration-150 lg:min-w-0 lg:max-w-[5.5rem] lg:flex-1 ${
+                    selected
+                      ? 'card-back shadow-lg shadow-blue-600/30 motion-safe:-translate-y-1.5'
+                      : 'border-border bg-surface-raised text-ink shadow-sm hover:border-accent hover:text-accent-ink hover:shadow-md motion-safe:hover:-translate-y-1'
                   }`}
-                  title={room.showTooltips ? tooltips[value] : undefined}
                 >
-                  <span className="text-xl">{value}</span>
+                  {selected && <span aria-hidden="true" className="absolute inset-1.5 rounded-lg border border-white/40" />}
+                  {value}
                 </button>
-              ));
-            })()}
+              );
+            })}
           </div>
         </div>
       )}
     </div>
   );
-}
+};
 
 export default memo(VotingCards);

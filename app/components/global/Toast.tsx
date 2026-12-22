@@ -78,19 +78,19 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       aria-label={toast.label}
-      className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
-        isError ? 'bg-red-700' : 'bg-green-700'
+      className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xl ${
+        isError ? 'border-danger-line bg-danger-soft text-danger-ink' : 'border-positive-line bg-positive-soft text-positive-ink'
       }`}
     >
       <div className="min-w-0 flex-1">
         <div className="font-semibold">{toast.title}</div>
-        {toast.description && <div className="opacity-90">{toast.description}</div>}
+        {toast.description && <div className="text-ink">{toast.description}</div>}
       </div>
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label={toast.dismissLabel ?? 'Dismiss'}
-        className="rounded p-1 text-white/80 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink"
       >
         <span aria-hidden="true">✕</span>
       </button>
