@@ -211,6 +211,25 @@ test.describe('spectators', () => {
     await expect(card(guest, 8)).toBeVisible();
     await expect(host.getByText('0 of 2 voted')).toBeVisible();
   });
+
+  test('switching shows before the server answers, and is undone if it fails', async ({ newPlayer }) => {
+    const { guest } = await startRoom(newPlayer);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    await guest.route('**/api/room', async (route) => {
+      if (route.request().postDataJSON().action !== 'toggleRole') return route.continue();
+      await held;
+      await route.fulfill({ status: 500, json: { error: 'Could not switch' } });
+    });
+
+    await guest.getByRole('button', { name: 'Voting', exact: true }).click();
+    await expect(guest.getByRole('button', { name: 'Spectating', exact: true })).toBeVisible();
+    await expect(guest.getByText(/in spectator mode/)).toBeVisible();
+
+    answer();
+    await expect(guest.getByRole('button', { name: 'Voting', exact: true })).toBeVisible();
+    await expect(card(guest, 5)).toBeVisible();
+  });
 });
 
 test.describe('staggered reveal', () => {

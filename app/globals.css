@@ -281,6 +281,28 @@ body {
   animation: toast-in 0.25s ease-out;
 }
 
+/* Toolbar icon when switching role: the eye blinks open, the cards are dealt in */
+@keyframes role-eye {
+  0% { transform: scaleY(0.1); }
+  45% { transform: scaleY(1.15); }
+  65% { transform: scaleY(0.2); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes role-cards {
+  0% { opacity: 0; transform: translateY(-8px) rotate(-35deg) scale(0.7); }
+  60% { opacity: 1; transform: translateY(1px) rotate(10deg) scale(1.1); }
+  100% { opacity: 1; transform: none; }
+}
+
+.role-eye {
+  animation: role-eye 0.45s ease-out;
+}
+
+.role-cards {
+  animation: role-cards 0.35s ease-out;
+}
+
 /* Three slow pulses, then a steady outline until the person votes */
 @keyframes nudge-pulse {
   0%, 100% { box-shadow: 0 0 0 1px var(--color-accent); }
@@ -368,6 +390,8 @@ body {
   .toast-enter,
   .vote-reveal,
   .nudge-ring,
+  .role-eye,
+  .role-cards,
   .rise-in,
   .headline-shimmer,
   .blob-drift,

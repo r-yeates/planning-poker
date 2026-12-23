@@ -8,6 +8,7 @@ import {
   nextHostCandidates,
   presenceMs,
   PRESENCE_TIMEOUT_MS,
+  withOwnRole,
   withOwnVote,
 } from '../../lib/room-shared';
 
@@ -88,6 +89,17 @@ test('nextHostCandidates prefers active co-hosts, then anyone active, then co-ho
   expect(candidates('co', 'co2', 'guest')).toEqual(['co', 'co2']);
   expect(nextHostCandidates({ participants: { host: HOST, guest: GUEST } }, 'host', new Set(['guest']))).toEqual(['guest']);
   expect(nextHostCandidates({ participants: { host: HOST } }, 'host', new Set())).toEqual([]);
+});
+
+test('withOwnRole changes only this user, without touching the original', () => {
+  const room = { participants: { me: { name: 'Me', role: 'voter' }, other: { name: 'Other', role: 'voter' } } };
+  expect(withOwnRole(room, 'me', 'spectator').participants).toEqual({
+    me: { name: 'Me', role: 'spectator' },
+    other: { name: 'Other', role: 'voter' },
+  });
+  expect(room.participants.me.role).toBe('voter');
+  expect(withOwnRole(room, 'me', 'voter')).toBe(room);
+  expect(withOwnRole(room, 'gone', 'spectator')).toBe(room);
 });
 
 test('withOwnVote marks the user as voted, without touching the original', () => {

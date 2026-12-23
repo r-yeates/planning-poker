@@ -79,6 +79,17 @@ export function getNudgeTargets(
   return getActiveVoterIds(room, away).filter((id) => id !== senderId && !room.voted?.[id]);
 }
 
+/** The room with this user in the given role, for showing a role change before the server confirms it. */
+export function withOwnRole<P extends { role: string }, T extends { participants: Record<string, P> }>(
+  room: T,
+  userId: string,
+  role: P['role']
+): T {
+  const me = room.participants[userId];
+  if (!me || me.role === role) return room;
+  return { ...room, participants: { ...room.participants, [userId]: { ...me, role } } };
+}
+
 /** The room with this user marked as having voted, for showing a pick before the server confirms it. */
 export function withOwnVote<T extends { votesRevealed: boolean; voted?: Record<string, boolean> }>(room: T, userId: string): T {
   // Once revealed, only saved votes count

@@ -10,7 +10,7 @@ import { ensureAnonymousAuth } from '@/lib/firebase-auth';
 import { roomAction, lookupRoom, wasJustJoined, RoomApiError } from '@/lib/room-api';
 import { saveName } from '@/lib/join-form';
 import { FEATURES } from '@/lib/features';
-import { canRunRoom, getActiveVoterIds, getNudgeTargets, withOwnVote } from '@/lib/room-shared';
+import { canRunRoom, getActiveVoterIds, getNudgeTargets, withOwnRole, withOwnVote } from '@/lib/room-shared';
 
 import type { Room } from '@/lib/firebase';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
@@ -39,6 +39,7 @@ import BacklogPanel from '@/app/components/room/BacklogPanel';
 import EstimateControls from '@/app/components/room/EstimateControls';
 import SessionSummary from '@/app/components/room/SessionSummary';
 import Icon from '@/app/components/room/Icon';
+import RoleIcon from '@/app/components/room/RoleIcon';
 import PlayingCard from '@/app/components/room/PlayingCard';
 import RoomSkeleton from '@/app/components/room/RoomSkeleton';
 
@@ -76,12 +77,19 @@ export default function RoomPage() {
   const roomId = roomCode.toUpperCase(); // room documents are keyed by their code
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [room, setRoom] = useState<Room | null>(null);
+  const [savedRoom, setRoom] = useState<Room | null>(null);
+  const [pendingRole, setPendingRole] = useState<'voter' | 'spectator' | null>(null); // your own role change, until it is saved
+  const roleChangeRef = useRef(0); // identifies the latest role change
+  // Your own role change shows at once, even if other updates arrive before it is saved
+  const room = useMemo(
+    () => (savedRoom && userId && pendingRole ? withOwnRole(savedRoom, userId, pendingRole) : savedRoom),
+    [savedRoom, userId, pendingRole]
+  );
   const [selectedCard, setSelectedCard] = useState<number | string | null>(null);
   const [error, setError] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
   const joinInFlightRef = useRef(false);
-  const voteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const voteQueueRef = useRef<Promise<void>>(Promise.resolve()); // votes and role changes, in the order they were made
   const [showShareModal, setShowShareModal] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
@@ -343,9 +351,10 @@ export default function RoomPage() {
   // Auto-reveal once every active voter has voted. Any client may trigger it (the
   // server re-checks the conditions), with jitter so they don't all fire at once.
   const shouldAutoReveal = (() => {
-    if (!room || !hasJoined || room.votesRevealed || room.autoReveal !== true) return false;
-    const voterIds = getActiveVoterIds(room, away);
-    return voterIds.length > 0 && voterIds.every((id) => room.voted?.[id]);
+    // Goes by the saved room, because the server would refuse if a role change hadn't reached it yet
+    if (!savedRoom || !hasJoined || savedRoom.votesRevealed || savedRoom.autoReveal !== true) return false;
+    const voterIds = getActiveVoterIds(savedRoom, away);
+    return voterIds.length > 0 && voterIds.every((id) => savedRoom.voted?.[id]);
   })();
 
   useEffect(() => {
@@ -440,9 +449,22 @@ export default function RoomPage() {
     }
   };
 
-  const handleRoleToggle = () => {
+  const handleRoleToggle = async () => {
     if (!room || !userId || !room.participants[userId]) return;
-    return runAction('toggleRole', {}, 'Could not change your role.');
+    const role = room.participants[userId].role === 'spectator' ? 'voter' : 'spectator';
+    const change = ++roleChangeRef.current;
+    const previousCard = selectedCard;
+    setPendingRole(role);
+    if (role === 'spectator') setSelectedCard(null); // spectating withdraws your vote
+
+    // Shares the vote queue, so a vote made right after switching back isn't refused
+    const send = voteQueueRef.current.then(() =>
+      runAction('toggleRole', { spectator: role === 'spectator' }, 'Could not change your role.')
+    );
+    voteQueueRef.current = send.then(() => undefined);
+    if (await send) setRoom((current) => (current ? withOwnRole(current, userId, role) : current));
+    else if (role === 'spectator') setSelectedCard((current) => current ?? previousCard);
+    if (roleChangeRef.current === change) setPendingRole(null);
   };
 
   const handleLeaveRoom = async () => {
@@ -626,7 +648,7 @@ export default function RoomPage() {
               title={isSpectating ? 'Switch to Voting Mode' : 'Switch to Spectator Mode'}
               aria-pressed={isSpectating}
             >
-              <Icon name={isSpectating ? 'eye' : 'hand'} />
+              <RoleIcon isSpectating={isSpectating} />
               <span className={TOOLBAR_LABEL}>{isSpectating ? 'Spectating' : 'Voting'}</span>
             </button>
           )}

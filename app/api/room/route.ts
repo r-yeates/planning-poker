@@ -651,12 +651,15 @@ const handlers: Record<string, Handler> = {
     return { ok: true };
   },
 
+  /** Switches to the role given by `spectator`, or to the other role if it is missing. */
   async toggleRole(db, uid, body) {
     const ref = roomRefFor(db, body);
+    const { spectator } = body;
+    if (spectator !== undefined && typeof spectator !== 'boolean') throw new ApiError(400, 'Invalid spectator');
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
       const me = requireParticipant(room, uid);
-      const becomingSpectator = me.role !== 'spectator';
+      const becomingSpectator = spectator ?? me.role !== 'spectator';
       const update: Update = {
         [`participants.${uid}.role`]: becomingSpectator ? 'spectator' : 'voter',
         ...touch(),
