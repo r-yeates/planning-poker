@@ -206,7 +206,7 @@ const VotingTimer = ({ room, isAdmin }: VotingTimerProps) => {
       )}
 
       {isRunning ? (
-        // Everyone sees the countdown; only the host can open the controls
+        // Everyone sees the countdown; only the host and co-hosts can open the controls
         <div className="relative" ref={dropdownRef}>
           <button
             onClick={isAdmin ? () => setShowControls(!showControls) : undefined}

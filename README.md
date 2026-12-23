@@ -14,7 +14,7 @@ Built with **Next.js**, **Tailwind CSS**, and **Firebase Firestore**.
 - **Real-time Collaboration**: Live voting with instant updates across all participants
 - **Multiple Estimation Scales**: Choose from Fibonacci, Modified Fibonacci, T-Shirt sizes, or Powers of Two
 - **Room Management**: Create and join rooms with unique codes
-- **Admin Controls**: Host can manage room settings, reveal votes, and reset sessions
+- **Admin Controls**: Host can manage room settings, reveal votes, and reset sessions, and can appoint co-hosts to help
 - **Auto-reveal Options**: Configurable automatic vote revealing when all players vote
 
 ### Voting Experience

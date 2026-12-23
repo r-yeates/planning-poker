@@ -5,7 +5,7 @@ import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FEATURES, type FeatureName } from '@/lib/features';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
-import { getActiveVoterIds, getNudgeTargets, isParticipantActive, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
+import { getActiveVoterIds, getNudgeTargets, canRemove, canRunRoom, nextHostCandidates, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
 import { anonymiseVotes } from '@/lib/anonymous-votes';
 import { checkRateLimit, peekRateLimit, ACTION_LIMITS, IP_LIMITS, PASSWORD_FAILURE_LIMIT, PASSWORD_FAILURE_WINDOW_MS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
 
 /**
  * Every room mutation goes through this route. Firestore rules deny client writes to
- * room documents, so host-only actions and vote privacy are enforced here.
+ * room documents, so host and co-host actions and vote privacy are enforced here.
  *
  * Data layout:
  *   rooms/{CODE}                 room state, readable by participants (voted = who has voted, votes = filled on
@@ -44,7 +44,7 @@ type Role = 'voter' | 'spectator' | 'admin';
 
 interface RoomDoc {
   roomCode: string;
-  participants: Record<string, { name: string; isHost: boolean; role: Role }>;
+  participants: Record<string, { name: string; isHost: boolean; isCoHost?: boolean; role: Role }>;
   voted?: Record<string, boolean>;
   presence?: Record<string, unknown>;
   votesRevealed: boolean;
@@ -62,6 +62,7 @@ interface RoomDoc {
   roundStartedAt?: number;
   roundEndedAt?: number | null;
   nudgedAt?: number | null;
+  nudgedBy?: string | null;
   roundHistory?: RoundResult[];
 }
 
@@ -160,6 +161,13 @@ function requireHost(room: RoomDoc, uid: string) {
   if (!requireParticipant(room, uid).isHost) throw new ApiError(403, 'Only the host can do that');
 }
 
+/** The host or a co-host. Changing roles needs `requireHost`. */
+function requireRoomManager(room: RoomDoc, uid: string) {
+  const me = requireParticipant(room, uid);
+  if (!canRunRoom(me)) throw new ApiError(403, 'Only the host or a co-host can do that');
+  return me;
+}
+
 function requireParticipantId(room: RoomDoc, id: unknown): string {
   if (typeof id !== 'string' || !room.participants?.[id]) throw new ApiError(404, 'Participant not found');
   return id;
@@ -190,7 +198,7 @@ function toTicket(parsed: ParsedTicket, id: string = randomUUID()): Ticket {
 }
 
 /** Public fields that start a fresh round. Callers must also run clearAllVotes. */
-const freshRound = () => ({ votesRevealed: false, votes: {}, voted: {}, roundRecorded: false, roundStartedAt: Date.now(), roundEndedAt: null, nudgedAt: null });
+const freshRound = () => ({ votesRevealed: false, votes: {}, voted: {}, roundRecorded: false, roundStartedAt: Date.now(), roundEndedAt: null, nudgedAt: null, nudgedBy: null });
 
 /**
  * History update for the revealed round. With `estimate === undefined` it records the round
@@ -314,7 +322,7 @@ const handlers: Record<string, Handler> = {
 
     if (!room.participants?.[uid]) {
       if (access.banned?.includes(uid)) {
-        throw new ApiError(403, 'You were removed from this room by the host.', 'removed');
+        throw new ApiError(403, 'You were removed from this room.', 'removed');
       }
       // The creator's first join skips the lock and password checks
       const isCreatorFirstJoin = access.creatorId === uid && Object.keys(room.participants || {}).length === 0;
@@ -359,10 +367,10 @@ const handlers: Record<string, Handler> = {
         ...touch(),
       };
       if (me.isHost) {
-        // Prefer someone who is actually still here
-        const active = remaining.filter((id) => isParticipantActive(room.presence, id));
-        const pool = active.length ? active : remaining;
-        update[`participants.${pool[randomInt(pool.length)]}.isHost`] = true;
+        const pool = nextHostCandidates(room, uid);
+        const next = pool[randomInt(pool.length)];
+        update[`participants.${next}.isHost`] = true;
+        update[`participants.${next}.isCoHost`] = FieldValue.delete();
       }
       tx.update(ref, update);
       tx.delete(ref.collection('votes').doc(uid));
@@ -392,7 +400,7 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       if (room.votesRevealed) return;
       await revealVotes(tx, ref, room);
     });
@@ -418,7 +426,7 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       await clearAllVotes(tx, ref);
       // Skip: keep an unestimated record of a revealed round, then move to the next ticket
       tx.update(ref, { ...recordRound(room), ...freshRound(), ...nextTicket(room), ...touch() });
@@ -430,7 +438,7 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       await clearAllVotes(tx, ref);
       tx.update(ref, { ...freshRound(), ...touch() });
     });
@@ -444,7 +452,7 @@ const handlers: Record<string, Handler> = {
     const advance = body.advance === true;
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       if (!room.votesRevealed) throw new ApiError(409, 'Reveal the votes before recording an estimate');
       const allowed = ESTIMATION_SCALES[room.scaleType || 'fibonacci'].values.filter((v) => !SPECIAL_VOTES.includes(v));
       if (estimate !== null && !allowed.some((v) => v === estimate)) throw new ApiError(400, 'Invalid estimate for this scale');
@@ -464,7 +472,7 @@ const handlers: Record<string, Handler> = {
     const parsed = parseTicketLine(ticketText(body, 'text', 1000));
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       const backlog = [...(room.backlog || [])];
       const index = room.ticketIndex ?? null;
       if (!parsed) {
@@ -491,7 +499,7 @@ const handlers: Record<string, Handler> = {
     if (added.length === 0) throw new ApiError(400, 'No tickets found');
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       const backlog = mode === 'replace' ? added : [...(room.backlog || []), ...added];
       if (backlog.length > MAX_BACKLOG) throw new ApiError(400, `The backlog is limited to ${MAX_BACKLOG} tickets`);
       const update: Update = { backlog, ...touch() };
@@ -512,7 +520,7 @@ const handlers: Record<string, Handler> = {
     const id = str(body, 'ticketId', 100);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       const backlog = room.backlog || [];
       const removed = backlog.findIndex((t) => t.id === id);
       if (removed === -1) throw new ApiError(404, 'Ticket not found');
@@ -529,7 +537,7 @@ const handlers: Record<string, Handler> = {
     const index = body.index;
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       const backlog = room.backlog || [];
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= backlog.length) {
         throw new ApiError(400, 'Invalid ticket');
@@ -545,7 +553,7 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       if (room.votesRevealed) throw new ApiError(409, 'Votes are already revealed');
       const target = requireParticipantId(room, body.targetId);
       tx.delete(ref.collection('votes').doc(target));
@@ -559,16 +567,16 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       if (room.votesRevealed) throw new ApiError(409, 'Votes are already revealed');
       const now = Date.now();
       if (getNudgeTargets(room, uid, now).length === 0) throw new ApiError(409, 'Nobody is left to nudge');
       const wait = (room.nudgedAt ?? 0) + NUDGE_COOLDOWN_MS - now;
       if (wait > 0) {
         const seconds = Math.ceil(wait / 1000);
-        throw new ApiError(429, `You just sent a nudge. Try again in ${seconds}s.`, 'nudge_cooldown', seconds);
+        throw new ApiError(429, `A nudge was just sent. Try again in ${seconds}s.`, 'nudge_cooldown', seconds);
       }
-      tx.update(ref, { nudgedAt: now, ...touch() });
+      tx.update(ref, { nudgedAt: now, nudgedBy: uid, ...touch() });
     });
     return { ok: true };
   },
@@ -577,9 +585,10 @@ const handlers: Record<string, Handler> = {
     const ref = roomRefFor(db, body);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      const me = requireRoomManager(room, uid);
       const target = requireParticipantId(room, body.targetId);
       if (target === uid) throw new ApiError(400, 'Use Leave to remove yourself');
+      if (!canRemove(me, room.participants[target])) throw new ApiError(403, 'Co-hosts cannot remove the host or another co-host');
       tx.update(ref, {
         [`participants.${target}`]: FieldValue.delete(),
         [`voted.${target}`]: FieldValue.delete(),
@@ -603,8 +612,24 @@ const handlers: Record<string, Handler> = {
       tx.update(ref, {
         [`participants.${uid}.isHost`]: false,
         [`participants.${target}.isHost`]: true,
+        [`participants.${target}.isCoHost`]: FieldValue.delete(),
         ...touch(),
       });
+    });
+    return { ok: true };
+  },
+
+  /** Takes the wanted state rather than toggling, so a repeated request is harmless. */
+  async setCoHost(db, uid, body) {
+    const ref = roomRefFor(db, body);
+    const coHost = body.coHost;
+    if (typeof coHost !== 'boolean') throw new ApiError(400, 'Invalid coHost');
+    await db.runTransaction(async (tx) => {
+      const room = await loadRoom(tx, ref);
+      requireHost(room, uid);
+      const target = requireParticipantId(room, body.targetId);
+      if (room.participants[target].isHost) throw new ApiError(400, 'The host cannot be a co-host');
+      tx.update(ref, { [`participants.${target}.isCoHost`]: coHost ? true : FieldValue.delete(), ...touch() });
     });
     return { ok: true };
   },
@@ -644,7 +669,7 @@ const handlers: Record<string, Handler> = {
     if (Object.keys(update).length === 0) throw new ApiError(400, 'No valid settings provided');
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       const wasAnonymous = !!room.anonymousVoting;
       if (wasAnonymous && update.anonymousVoting === false && (room.votesRevealed || Object.keys(room.voted || {}).length > 0)) {
         throw new ApiError(409, 'These votes were cast anonymously. Start a new round before turning this off.', 'anonymous_round');
@@ -660,7 +685,7 @@ const handlers: Record<string, Handler> = {
     const scaleType = scaleOf(body.scaleType);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       await clearAllVotes(tx, ref);
       tx.update(ref, { scaleType, ...freshRound(), ...touch() });
     });
@@ -673,7 +698,7 @@ const handlers: Record<string, Handler> = {
     const minutes = Number(body.minutes);
     await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
-      requireHost(room, uid);
+      requireRoomManager(room, uid);
       if (op === 'start') {
         if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) throw new ApiError(400, 'Minutes must be 1–180');
         tx.update(ref, { timer: { startTime: Date.now(), duration: Math.round(minutes) * 60, isRunning: true }, ...touch() });
