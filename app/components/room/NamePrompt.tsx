@@ -1,52 +1,37 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
+import { MAX_NAME_LENGTH, readSavedName } from '@/lib/join-form';
 import PlayingCard from './PlayingCard';
 
+export interface JoinDetails {
+  name: string;
+  password?: string;
+  spectator: boolean;
+}
+
 interface NamePromptProps {
-  onSubmit: (name: string, password?: string) => void;
+  roomCode: string;
+  onSubmit: (details: JoinDetails) => void;
   requiresPassword?: boolean;
-  passwordError?: string;
+  joinError?: string;
   isLoading?: boolean;
 }
 
-export default function NamePrompt({ onSubmit, requiresPassword, passwordError, isLoading }: NamePromptProps) {
-  const [name, setName] = useState('');
+/** The form for joining a room. Only rendered once the room has been looked up, so never on the server. */
+export default function NamePrompt({ roomCode, onSubmit, requiresPassword, joinError, isLoading }: NamePromptProps) {
+  const [name, setName] = useState(readSavedName);
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  // Clear local error when password error from parent changes
-  useEffect(() => {
-    if (passwordError) {
-      setError('');
-    }
-  }, [passwordError]);
+  const [spectator, setSpectator] = useState(false);
+  const [hadSavedName] = useState(name !== '');
 
-  // Initialize name from localStorage
-  useEffect(() => {
-    const savedName = localStorage.getItem('userName');
-    if (savedName) {
-      setName(savedName);
-    }
-  }, []);
+  const incomplete = !name.trim() || (!!requiresPassword && !password.trim());
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!name.trim()) {
-      setError('Please enter your name');
-      return;
-    }
-    
-    if (requiresPassword && !password.trim()) {
-      setError('Please enter the room password');
-      return;
-    }
-    
-    setError(''); // Clear local errors
-    
-    // Store name in localStorage for future use
-    localStorage.setItem('userName', name.trim());
-    onSubmit(name.trim(), password.trim() || undefined);
+    if (incomplete || isLoading) return;
+    onSubmit({ name: name.trim(), password: password.trim() || undefined, spectator });
   };
 
   return (
@@ -57,16 +42,15 @@ export default function NamePrompt({ onSubmit, requiresPassword, passwordError, 
             <span className="-rotate-12"><PlayingCard state="down" /></span>
             <span className="-ml-3 rotate-6"><PlayingCard state="up" value="5" /></span>
           </div>
-          <h2 className="text-2xl font-bold text-ink">{requiresPassword ? 'Enter Name & Password' : 'Enter Your Name'}</h2>
+          <h1 className="text-2xl font-bold text-ink">{requiresPassword ? 'Enter Name & Password' : 'Enter Your Name'}</h1>
           <p className="mb-6 mt-1 text-sm text-muted">
-            {requiresPassword
-              ? 'This room is password-protected. Please enter your name and the room password.'
-              : 'Please enter your name to join the planning poker session.'}
+            You&apos;re joining planning poker room <span className="font-mono font-bold text-ink">{roomCode}</span>.
+            {requiresPassword && ' It is password-protected.'}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {(error || passwordError) && (
-              <div role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error || passwordError}</div>
+            {joinError && (
+              <div role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-ink">{joinError}</div>
             )}
 
             <div>
@@ -77,9 +61,10 @@ export default function NamePrompt({ onSubmit, requiresPassword, passwordError, 
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Your name"
+                maxLength={MAX_NAME_LENGTH}
                 className="input py-3 text-base"
                 disabled={isLoading}
-                autoFocus
+                autoFocus={!hadSavedName || !requiresPassword}
               />
             </div>
             {requiresPassword && (
@@ -93,17 +78,30 @@ export default function NamePrompt({ onSubmit, requiresPassword, passwordError, 
                   placeholder="Room password"
                   className="input py-3 text-base"
                   disabled={isLoading}
+                  autoFocus={hadSavedName}
                 />
               </div>
             )}
-            <button
-              type="submit"
-              className="btn btn-primary focus-ring w-full py-3 text-base"
-              disabled={isLoading || !name.trim() || (requiresPassword && !password.trim())}
-            >
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={spectator}
+                onChange={(e) => setSpectator(e.target.checked)}
+                disabled={isLoading}
+                className="focus-ring mt-0.5 h-4 w-4 shrink-0"
+              />
+              <span>
+                <span className="font-medium text-ink">Join as a spectator</span>
+                <span className="block text-muted">Watch without voting. You can switch later.</span>
+              </span>
+            </label>
+            <button type="submit" className="btn btn-primary focus-ring w-full py-3 text-base" disabled={isLoading || incomplete}>
               {isLoading ? 'Joining...' : 'Join Room'}
             </button>
           </form>
+          <Link href="/" className="focus-ring mx-auto mt-4 block w-fit rounded text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+            Back to home
+          </Link>
         </div>
       </div>
     </div>

@@ -47,7 +47,7 @@ test.describe('participant management', () => {
     await expect(guest.getByRole('heading', { name: 'You were removed' })).toBeVisible();
     await expectParticipantCount(host, 1);
 
-    // A reload auto-joins with the saved name, and the server refuses
+    // A reload says so again instead of offering the form
     await guest.goto(`/room/${code}`);
     await expect(guest.getByRole('heading', { name: 'You were removed' })).toBeVisible();
     await expectParticipantCount(host, 1);

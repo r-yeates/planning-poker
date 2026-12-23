@@ -3,8 +3,8 @@ import {
   canRemove,
   canRunRoom,
   getActiveVoterIds,
+  getAwayIds,
   getNudgeTargets,
-  isParticipantActive,
   nextHostCandidates,
   presenceMs,
   PRESENCE_TIMEOUT_MS,
@@ -21,10 +21,10 @@ test('presenceMs understands numbers, Timestamps and pending values', () => {
   expect(presenceMs({})).toBeNull();
 });
 
-test('isParticipantActive treats missing presence as active and old heartbeats as away', () => {
-  expect(isParticipantActive(undefined, 'a', NOW)).toBe(true);
-  expect(isParticipantActive({ a: NOW - 1_000 }, 'a', NOW)).toBe(true);
-  expect(isParticipantActive({ a: NOW - PRESENCE_TIMEOUT_MS }, 'a', NOW)).toBe(false);
+test('getAwayIds lists stopped heartbeats, and treats missing or pending ones as here', () => {
+  expect(getAwayIds(undefined, NOW)).toEqual(new Set());
+  const presence = { fresh: NOW - 1_000, pending: null, gone: NOW - PRESENCE_TIMEOUT_MS };
+  expect(getAwayIds(presence, NOW)).toEqual(new Set(['gone']));
 });
 
 test('getActiveVoterIds excludes spectators and absent participants', () => {
@@ -35,9 +35,8 @@ test('getActiveVoterIds excludes spectators and absent participants', () => {
       away: { role: 'voter' },
       fresh: { role: 'voter' },
     },
-    presence: { host: NOW, watcher: NOW, away: NOW - PRESENCE_TIMEOUT_MS - 1 },
   };
-  expect(getActiveVoterIds(room, NOW).sort()).toEqual(['fresh', 'host']);
+  expect(getActiveVoterIds(room, new Set(['away'])).sort()).toEqual(['fresh', 'host']);
 });
 
 test('getNudgeTargets lists active voters who still have to vote, but not the host', () => {
@@ -49,10 +48,9 @@ test('getNudgeTargets lists active voters who still have to vote, but not the ho
       watcher: { role: 'spectator' },
       away: { role: 'voter' },
     },
-    presence: { away: NOW - PRESENCE_TIMEOUT_MS - 1 },
     voted: { done: true },
   };
-  expect(getNudgeTargets(room, 'host', NOW)).toEqual(['slow']);
+  expect(getNudgeTargets(room, 'host', new Set(['away']))).toEqual(['slow']);
 });
 
 const HOST = { isHost: true };
@@ -82,15 +80,14 @@ test('canRemove lets the host remove anyone else, and a co-host only ordinary pa
 
 test('nextHostCandidates prefers active co-hosts, then anyone active, then co-hosts, then anyone', () => {
   const participants = { host: HOST, co: CO_HOST, co2: CO_HOST, guest: GUEST };
-  const away = NOW - PRESENCE_TIMEOUT_MS;
-  const candidates = (presence: Record<string, number>) => nextHostCandidates({ participants, presence }, 'host', NOW);
+  const candidates = (...away: string[]) => nextHostCandidates({ participants }, 'host', new Set(away));
 
-  expect(candidates({})).toEqual(['co', 'co2']);
-  expect(candidates({ co: away })).toEqual(['co2']);
-  expect(candidates({ co: away, co2: away })).toEqual(['guest']);
-  expect(candidates({ co: away, co2: away, guest: away })).toEqual(['co', 'co2']);
-  expect(nextHostCandidates({ participants: { host: HOST, guest: GUEST }, presence: { guest: away } }, 'host', NOW)).toEqual(['guest']);
-  expect(nextHostCandidates({ participants: { host: HOST } }, 'host', NOW)).toEqual([]);
+  expect(candidates()).toEqual(['co', 'co2']);
+  expect(candidates('co')).toEqual(['co2']);
+  expect(candidates('co', 'co2')).toEqual(['guest']);
+  expect(candidates('co', 'co2', 'guest')).toEqual(['co', 'co2']);
+  expect(nextHostCandidates({ participants: { host: HOST, guest: GUEST } }, 'host', new Set(['guest']))).toEqual(['guest']);
+  expect(nextHostCandidates({ participants: { host: HOST } }, 'host', new Set())).toEqual([]);
 });
 
 test('withOwnVote marks the user as voted, without touching the original', () => {

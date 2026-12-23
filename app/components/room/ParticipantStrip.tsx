@@ -2,15 +2,14 @@
 
 import { memo, useMemo } from 'react';
 import type { Room } from '@/lib/firebase';
-import { isParticipantActive } from '@/lib/room-shared';
 import PlayingCard, { cardStateFor } from './PlayingCard';
 import { getAvatarColor, getInitials, sortParticipants } from './participant-utils';
 
 interface ParticipantStripProps {
   room: Room;
   userId: string | null;
-  /** Current time in ms, used to decide who is away */
-  now: number;
+  /** People whose heartbeats have stopped */
+  away: ReadonlySet<string>;
   /** People whose card has yet to turn over during a reveal */
   faceDown: ReadonlySet<string>;
 }
@@ -19,14 +18,14 @@ interface ParticipantStripProps {
  * A compact row of everyone's cards, so a phone user can see who has voted without
  * scrolling to the People tab. Names are exposed through labels only; the full list lives in the tab.
  */
-function ParticipantStrip({ room, userId, now, faceDown }: ParticipantStripProps) {
+function ParticipantStrip({ room, userId, away, faceDown }: ParticipantStripProps) {
   const entries = useMemo(() => sortParticipants(room.participants), [room.participants]);
 
   return (
     <ul aria-label="Voting status" className="-mx-4 flex gap-3 overflow-x-auto px-4 py-1 sm:-mx-8 sm:px-8">
       {entries.map(([id, participant]) => {
         const isSpectator = participant.role === 'spectator';
-        const isActive = isParticipantActive(room.presence, id, now);
+        const isActive = !away.has(id);
         const hasVoted = !!room.voted?.[id];
         const revealed = room.votesRevealed && !faceDown.has(id);
         const vote = room.votes?.[id]?.value;

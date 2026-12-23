@@ -6,10 +6,12 @@ import { getActiveVoterIds } from '@/lib/room-shared';
 
 interface VoteProgressIndicatorProps {
   room: Room;
+  /** People whose heartbeats have stopped */
+  away: ReadonlySet<string>;
 }
 
 /** Round clock plus one segment per voter, filled as votes come in. */
-const VoteProgressIndicator = ({ room }: VoteProgressIndicatorProps) => {
+const VoteProgressIndicator = ({ room, away }: VoteProgressIndicatorProps) => {
   // Round timer: derived from the room's server-side start/end timestamps so every client agrees.
   // Rooms created before these fields existed simply show no timer.
   const roundStartedAt = room.roundStartedAt;
@@ -30,7 +32,7 @@ const VoteProgressIndicator = ({ room }: VoteProgressIndicatorProps) => {
       : 0;
 
   // Calculate voting stats excluding spectators
-  const voterIds = getActiveVoterIds(room);
+  const voterIds = getActiveVoterIds(room, away);
   const voterCount = voterIds.length;
   const votedCount = voterIds.filter((id) => room?.voted?.[id]).length;
   const allVotersHaveVoted = voterCount > 0 && votedCount === voterCount;

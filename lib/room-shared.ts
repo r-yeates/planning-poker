@@ -3,7 +3,7 @@
 /** A participant with no heartbeat for this long is treated as gone. */
 export const PRESENCE_TIMEOUT_MS = 120_000;
 /** How often a joined client refreshes its own presence. */
-export const HEARTBEAT_MS = 30_000;
+export const HEARTBEAT_MS = 55_000; // under a minute, because background tabs only run timers once a minute
 
 export const SPECIAL_VOTES: readonly (number | string)[] = ['?', '☕'];
 
@@ -16,26 +16,26 @@ export function presenceMs(value: unknown): number | null {
   return null;
 }
 
-/** Missing or pending (local, not yet server-stamped) presence counts as active. */
-export function isParticipantActive(
-  presence: Record<string, unknown> | undefined,
-  participantId: string,
-  now: number = Date.now()
-): boolean {
-  const ms = presenceMs(presence?.[participantId]);
-  return ms === null ? true : now - ms < PRESENCE_TIMEOUT_MS;
+/**
+ * Who has gone quiet, from the room's presence document (uid → last heartbeat).
+ * Anyone with no heartbeat, or one the server hasn't stamped yet, counts as here.
+ */
+export function getAwayIds(presence: Record<string, unknown> | undefined, now: number = Date.now()): Set<string> {
+  return new Set(
+    Object.keys(presence ?? {}).filter((id) => {
+      const ms = presenceMs(presence?.[id]);
+      return ms !== null && now - ms >= PRESENCE_TIMEOUT_MS;
+    })
+  );
 }
 
 /** Ids of active, non-spectator participants. */
 export function getActiveVoterIds(
-  room: {
-    participants: Record<string, { role: string }>;
-    presence?: Record<string, unknown>;
-  },
-  now: number = Date.now()
+  room: { participants: Record<string, { role: string }> },
+  away: ReadonlySet<string>
 ): string[] {
   return Object.entries(room.participants || {})
-    .filter(([id, p]) => p.role !== 'spectator' && isParticipantActive(room.presence, id, now))
+    .filter(([id, p]) => p.role !== 'spectator' && !away.has(id))
     .map(([id]) => id);
 }
 
@@ -57,12 +57,12 @@ export function canRemove(actor: RoomRoles | undefined, target: RoomRoles): bool
 
 /** Who may become host when `leavingId` leaves: the first of these groups with anyone in it. */
 export function nextHostCandidates(
-  room: { participants: Record<string, RoomRoles>; presence?: Record<string, unknown> },
+  room: { participants: Record<string, RoomRoles> },
   leavingId: string,
-  now: number = Date.now()
+  away: ReadonlySet<string>
 ): string[] {
   const everyone = Object.keys(room.participants).filter((id) => id !== leavingId);
-  const active = everyone.filter((id) => isParticipantActive(room.presence, id, now));
+  const active = everyone.filter((id) => !away.has(id));
   const coHosts = (ids: string[]) => ids.filter((id) => room.participants[id].isCoHost);
   return [coHosts(active), active, coHosts(everyone), everyone].find((group) => group.length > 0) ?? [];
 }
@@ -74,9 +74,9 @@ export const NUDGE_COOLDOWN_MS = 15_000;
 export function getNudgeTargets(
   room: Parameters<typeof getActiveVoterIds>[0] & { voted?: Record<string, boolean> },
   senderId: string,
-  now: number = Date.now()
+  away: ReadonlySet<string>
 ): string[] {
-  return getActiveVoterIds(room, now).filter((id) => id !== senderId && !room.voted?.[id]);
+  return getActiveVoterIds(room, away).filter((id) => id !== senderId && !room.voted?.[id]);
 }
 
 /** The room with this user marked as having voted, for showing a pick before the server confirms it. */

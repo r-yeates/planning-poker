@@ -32,7 +32,7 @@ async function subcollectionSizes(request: APIRequestContext, code: string) {
     expect(response.ok()).toBe(true);
     return ((await response.json()).documents ?? []).length as number;
   };
-  return { votes: await size('votes'), messages: await size('messages'), private: await size('private') };
+  return { votes: await size('votes'), messages: await size('messages'), private: await size('private'), live: await size('live') };
 }
 
 test.describe('Expired room cleanup', () => {
@@ -51,7 +51,7 @@ test.describe('Expired room cleanup', () => {
       await vote(room.host, 5);
       await addMessage(request, room.code);
     }
-    const full = { votes: 1, messages: 1, private: 1 };
+    const full = { votes: 1, messages: 1, private: 1, live: 1 };
     expect(await subcollectionSizes(request, expired.code)).toEqual(full);
     await setExpiry(request, expired.code, -60_000);
 
@@ -59,7 +59,7 @@ test.describe('Expired room cleanup', () => {
     expect(response.status()).toBe(200);
 
     expect(await roomExists(request, expired.code)).toBe(false);
-    expect(await subcollectionSizes(request, expired.code)).toEqual({ votes: 0, messages: 0, private: 0 });
+    expect(await subcollectionSizes(request, expired.code)).toEqual({ votes: 0, messages: 0, private: 0, live: 0 });
     expect(await roomExists(request, active.code)).toBe(true);
     expect(await subcollectionSizes(request, active.code)).toEqual(full);
   });

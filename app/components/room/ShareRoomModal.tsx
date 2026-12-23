@@ -7,10 +7,11 @@ import Icon from './Icon';
 
 interface ShareRoomModalProps {
   roomCode: string;
+  hasPassword?: boolean;
   onClose: () => void;
 }
 
-export default function ShareRoomModal({ roomCode, onClose }: ShareRoomModalProps) {
+export default function ShareRoomModal({ roomCode, hasPassword, onClose }: ShareRoomModalProps) {
   const [copied, setCopied] = useState(false);
   const shareUrl = `${window.location.origin}/room/${roomCode}`;
 
@@ -61,6 +62,12 @@ export default function ShareRoomModal({ roomCode, onClose }: ShareRoomModalProp
         <button onClick={handleShare} className="btn btn-outline focus-ring mt-3 w-full">
           Share…
         </button>
+      )}
+      {hasPassword && (
+        <p className="mt-3 flex items-start gap-2 text-sm text-muted">
+          <Icon name="key" className="mt-0.5 h-4 w-4 text-warn-ink" />
+          Guests also need the room password. It isn&apos;t part of the link, so send it to them too.
+        </p>
       )}
       <div role="status" aria-live="polite" className="sr-only">
         {copied ? 'Link copied to clipboard' : ''}

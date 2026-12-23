@@ -1,48 +1,14 @@
-import { initializeApp } from 'firebase/app';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
-import { getAuth, signInAnonymously, connectAuthEmulator } from 'firebase/auth';
+import { app } from './firebase-auth';
 import type { ScaleType } from './estimation-scales';
 import type { Ticket } from './tickets';
 
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
-};
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
-export const auth = getAuth(app);
 
 // Local emulators for the e2e tests (see playwright.config.ts); never set in production
 if (process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true') {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
-
-let signInInFlight: Promise<string> | null = null;
-
-/**
- * Sign in anonymously and return the Firebase UID. Concurrent callers share one sign-in;
- * otherwise each would create its own anonymous user and the page could track a different
- * user from the one its API calls are made as.
- */
-export const ensureAnonymousAuth = (): Promise<string> => {
-  signInInFlight ??= (async () => {
-    // Wait for Firebase Auth to restore persisted state before checking currentUser
-    await auth.authStateReady();
-    if (auth.currentUser) return auth.currentUser.uid;
-    const { user } = await signInAnonymously(auth);
-    return user.uid;
-  })().finally(() => {
-    signInInFlight = null;
-  });
-  return signInInFlight;
-};
 
 // Types for our Firestore data
 export interface Participant {
@@ -89,7 +55,6 @@ export interface Room {
   participants: Record<string, Participant>;
   votes: Record<string, Vote>; // only populated once votes are revealed; keyed by uid, or by index in anonymous rooms
   voted?: Record<string, boolean>; // who has voted this round (values stay private until reveal)
-  presence?: Record<string, unknown>; // per-participant heartbeat (Firestore Timestamp)
   roomCode: string;
   password?: string; // DEPRECATED — do not use; kept only for type compatibility during migration
   hasPassword?: boolean; // Whether the room has a password (password stored server-side only)

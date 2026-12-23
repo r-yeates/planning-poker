@@ -20,13 +20,25 @@ service cloud.firestore {
 
       // All room changes (create, join, vote, reveal, host actions, delete) go through
       // /api/room using the Admin SDK. The only client write allowed is a participant
-      // refreshing their own presence heartbeat.
+      // refreshing their own presence heartbeat. Heartbeats now go to live/presence; this one is for tabs opened
+      // before that change, and can be denied once those are gone.
       allow create, delete: if false;
       allow update: if request.auth != null
         && request.auth.uid in resource.data.participants
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presence'])
         && request.resource.data.presence.diff(resource.data.presence).affectedKeys().hasOnly([request.auth.uid])
         && request.resource.data.presence[request.auth.uid] == request.time;
+
+      // Who is here: uid → last heartbeat. Participants write only their own, stamped with the server's time.
+      match /live/presence {
+        function isOwnHeartbeat(changedKeys) {
+          return changedKeys.hasOnly([request.auth.uid])
+            && request.resource.data[request.auth.uid] == request.time;
+        }
+        allow get: if isParticipant(roomId);
+        allow create: if isParticipant(roomId) && isOwnHeartbeat(request.resource.data.keys().toSet());
+        allow update: if isParticipant(roomId) && isOwnHeartbeat(request.resource.data.diff(resource.data).affectedKeys());
+      }
 
       // Password hash, creator id and attempt counters — server only
       match /private/{document} {

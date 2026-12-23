@@ -5,7 +5,8 @@ import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FEATURES, type FeatureName } from '@/lib/features';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
-import { getActiveVoterIds, getNudgeTargets, canRemove, canRunRoom, nextHostCandidates, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
+import { getActiveVoterIds, getAwayIds, getNudgeTargets, canRemove, canRunRoom, nextHostCandidates, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
+import { MAX_NAME_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROOM_CODE_LENGTH } from '@/lib/join-form';
 import { anonymiseVotes } from '@/lib/anonymous-votes';
 import { checkRateLimit, peekRateLimit, ACTION_LIMITS, IP_LIMITS, PASSWORD_FAILURE_LIMIT, PASSWORD_FAILURE_WINDOW_MS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
@@ -19,15 +20,15 @@ export const runtime = 'nodejs';
  * Data layout:
  *   rooms/{CODE}                 room state, readable by participants (voted = who has voted, votes = filled on
  *                                reveal, keyed by uid, or by a meaningless index in anonymous rooms)
+ *   rooms/{CODE}/live/presence   uid → last heartbeat, written by clients; apart from the room so a heartbeat
+ *                                doesn't resend the whole room to everyone
  *   rooms/{CODE}/votes/{uid}     the voter's own vote; readable only by that voter
  *   rooms/{CODE}/private/access  creator id, password hash, failed-attempt counter (server only)
  */
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O, 1/I)
-const CODE_LENGTH = 6;
 const CODE_PATTERN = /^[A-Z0-9]{4,10}$/;
 const ROOM_TTL_MS = 3 * 24 * 60 * 60 * 1000; // idle rooms expire and are deleted by /api/cron/delete-expired-rooms
-const PASSWORD_MIN_LENGTH = 6;
 // Backstop against guessing from many addresses; each client is stopped long before this
 const ROOM_MAX_PASSWORD_FAILURES = 200;
 const FIRESTORE_ALREADY_EXISTS = 6;
@@ -46,7 +47,6 @@ interface RoomDoc {
   roomCode: string;
   participants: Record<string, { name: string; isHost: boolean; isCoHost?: boolean; role: Role }>;
   voted?: Record<string, boolean>;
-  presence?: Record<string, unknown>;
   votesRevealed: boolean;
   autoReveal?: boolean;
   isLocked?: boolean;
@@ -108,7 +108,7 @@ function str(body: Body, key: string, max = 200): string {
 
 function cleanName(raw: unknown): string {
   const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  if (!name || name.length > 40) throw new ApiError(400, 'Name must be 1–40 characters');
+  if (!name || name.length > MAX_NAME_LENGTH) throw new ApiError(400, `Name must be 1–${MAX_NAME_LENGTH} characters`);
   return name;
 }
 
@@ -149,6 +149,12 @@ async function loadRoom(tx: Transaction, ref: DocumentReference): Promise<RoomDo
   const snap = await tx.get(ref);
   if (!snap.exists) throw new ApiError(404, 'Room not found');
   return snap.data() as RoomDoc;
+}
+
+const presenceRef = (room: DocumentReference) => room.collection('live').doc('presence');
+
+async function loadAway(tx: Transaction, ref: DocumentReference): Promise<Set<string>> {
+  return getAwayIds((await tx.get(presenceRef(ref))).data());
 }
 
 function requireParticipant(room: RoomDoc, uid: string) {
@@ -248,11 +254,13 @@ function ticketText(body: Body, key: string, max: number): string {
 type Handler = (db: Firestore, uid: string, body: Body, client: string) => Promise<Body>;
 
 const handlers: Record<string, Handler> = {
+  /** With a name, the creator joins as host in the same write. Without one (older open tabs), they join separately. */
   async create(db, uid, body) {
+    const name = body.name === undefined ? null : cleanName(body.name);
     const scaleType = body.scaleType === undefined ? 'fibonacci' : scaleOf(body.scaleType);
     const flag = (k: string) => body[k] === true;
     const password = typeof body.password === 'string' ? body.password.trim() : '';
-    if (password.length > 100) throw new ApiError(400, 'Password too long');
+    if (password.length > PASSWORD_MAX_LENGTH) throw new ApiError(400, 'Password too long');
     if (password && password.length < PASSWORD_MIN_LENGTH) {
       throw new ApiError(400, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
     }
@@ -260,16 +268,15 @@ const handlers: Record<string, Handler> = {
     const access: AccessDoc = { creatorId: uid, ...(password ? await hashPassword(password) : {}) };
 
     for (let attempt = 0; attempt < 8; attempt++) {
-      const roomCode = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+      const roomCode = Array.from({ length: ROOM_CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
       const ref = db.collection('rooms').doc(roomCode);
       const batch = db.batch();
       // create() fails if the code is taken, so codes can never collide
       batch.create(ref, {
         roomCode,
-        participants: {},
+        participants: name ? { [uid]: { name, isHost: true, role: 'voter' } } : {},
         votes: {},
         voted: {},
-        presence: {},
         votesRevealed: false,
         autoReveal: flag('autoReveal'),
         anonymousVoting: flag('anonymousVoting'),
@@ -290,6 +297,7 @@ const handlers: Record<string, Handler> = {
         ...touch(),
       });
       batch.set(ref.collection('private').doc('access'), access);
+      if (name) batch.set(presenceRef(ref), { [uid]: Timestamp.now() });
       try {
         await batch.commit();
         return { roomCode };
@@ -301,18 +309,26 @@ const handlers: Record<string, Handler> = {
     throw new ApiError(503, 'Could not allocate a room code. Please try again.');
   },
 
-  /** What someone outside the room may know: that it exists and whether it needs a password. */
+  /** What someone outside the room may know: that it exists, whether it needs a password or is locked, and whether they were removed from it. */
   async lookup(db, uid, body) {
-    const snap = await roomRefFor(db, body).get();
+    const ref = roomRefFor(db, body);
+    const [snap, accessSnap] = await Promise.all([ref.get(), ref.collection('private').doc('access').get()]);
     if (!snap.exists) throw new ApiError(404, 'Room not found');
     const room = snap.data() as RoomDoc;
-    return { hasPassword: !!room.hasPassword, joined: !!room.participants?.[uid] };
+    const access = (accessSnap.data() || {}) as AccessDoc;
+    return {
+      hasPassword: !!room.hasPassword,
+      isLocked: !!room.isLocked,
+      joined: !!room.participants?.[uid],
+      removed: !!access.banned?.includes(uid),
+    };
   },
 
   async join(db, uid, body, client) {
     const ref = roomRefFor(db, body);
     const name = cleanName(body.name);
     const password = typeof body.password === 'string' ? body.password : '';
+    const role: Role = body.spectator === true ? 'spectator' : 'voter';
     const accessRef = ref.collection('private').doc('access');
 
     const [roomSnap, accessSnap] = await Promise.all([ref.get(), accessRef.get()]);
@@ -342,10 +358,10 @@ const handlers: Record<string, Handler> = {
         throw new ApiError(403, 'This room is locked and not accepting new participants.', 'room_locked');
       }
       tx.update(ref, {
-        [`participants.${uid}`]: { name, isHost: isEmpty, role: 'voter' },
-        [`presence.${uid}`]: Timestamp.now(),
+        [`participants.${uid}`]: { name, isHost: isEmpty, role },
         ...touch(),
       });
+      tx.set(presenceRef(ref), { [uid]: Timestamp.now() }, { merge: true });
     });
     return { ok: true };
   },
@@ -363,17 +379,17 @@ const handlers: Record<string, Handler> = {
       const update: Update = {
         [`participants.${uid}`]: FieldValue.delete(),
         [`voted.${uid}`]: FieldValue.delete(),
-        [`presence.${uid}`]: FieldValue.delete(),
         ...touch(),
       };
       if (me.isHost) {
-        const pool = nextHostCandidates(room, uid);
+        const pool = nextHostCandidates(room, uid, await loadAway(tx, ref));
         const next = pool[randomInt(pool.length)];
         update[`participants.${next}.isHost`] = true;
         update[`participants.${next}.isCoHost`] = FieldValue.delete();
       }
       tx.update(ref, update);
       tx.delete(ref.collection('votes').doc(uid));
+      tx.set(presenceRef(ref), { [uid]: FieldValue.delete() }, { merge: true });
       return false;
     });
     if (roomEmpty) await db.recursiveDelete(ref);
@@ -414,7 +430,7 @@ const handlers: Record<string, Handler> = {
       const room = await loadRoom(tx, ref);
       requireParticipant(room, uid);
       if (room.votesRevealed || !room.autoReveal) return false;
-      const voters = getActiveVoterIds(room);
+      const voters = getActiveVoterIds(room, await loadAway(tx, ref));
       if (voters.length === 0 || !voters.every((id) => room.voted?.[id])) return false;
       await revealVotes(tx, ref, room);
       return true;
@@ -569,8 +585,9 @@ const handlers: Record<string, Handler> = {
       const room = await loadRoom(tx, ref);
       requireRoomManager(room, uid);
       if (room.votesRevealed) throw new ApiError(409, 'Votes are already revealed');
+      const away = await loadAway(tx, ref);
       const now = Date.now();
-      if (getNudgeTargets(room, uid, now).length === 0) throw new ApiError(409, 'Nobody is left to nudge');
+      if (getNudgeTargets(room, uid, away).length === 0) throw new ApiError(409, 'Nobody is left to nudge');
       const wait = (room.nudgedAt ?? 0) + NUDGE_COOLDOWN_MS - now;
       if (wait > 0) {
         const seconds = Math.ceil(wait / 1000);
@@ -592,10 +609,10 @@ const handlers: Record<string, Handler> = {
       tx.update(ref, {
         [`participants.${target}`]: FieldValue.delete(),
         [`voted.${target}`]: FieldValue.delete(),
-        [`presence.${target}`]: FieldValue.delete(),
         ...touch(),
       });
       tx.delete(ref.collection('votes').doc(target));
+      tx.set(presenceRef(ref), { [target]: FieldValue.delete() }, { merge: true });
       // Removed participants can't simply rejoin (the list lives in the server-only access doc)
       tx.set(ref.collection('private').doc('access'), { banned: FieldValue.arrayUnion(target) }, { merge: true });
     });

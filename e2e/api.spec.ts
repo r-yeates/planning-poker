@@ -153,6 +153,7 @@ test.describe('API authorization', () => {
 
   test('a new room needs a password of at least 6 characters, if it has one', async ({ newPlayer, request }) => {
     const id = await outsider(newPlayer);
+    expect((await roomApi(request, id, 'create', { name: 'x'.repeat(41) })).status).toBe(400);
     expect((await roomApi(request, id, 'create', { password: '12345' })).status).toBe(400);
     expect((await roomApi(request, id, 'create', { password: '123456' })).status).toBe(200);
   });
@@ -200,17 +201,64 @@ test.describe('room access', () => {
     await expect(guest.getByRole('heading', { name: 'You were removed' })).toBeVisible();
   });
 
-  test('lookup tells outsiders only that the room exists and needs a password', async ({ newPlayer, request }) => {
+  test('lookup tells outsiders only that the room exists, and whether it is locked or needs a password', async ({ newPlayer, request }) => {
     const { code, host } = await startRoom(newPlayer, [], { password: 'hunter2' });
     const outsiderId = await outsider(newPlayer);
-    expect((await roomApi(request, outsiderId, 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, joined: false });
-    expect((await roomApi(request, await identityOf(host), 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, joined: true });
+    expect((await roomApi(request, outsiderId, 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, isLocked: false, joined: false, removed: false });
+    expect((await roomApi(request, await identityOf(host), 'lookup', { roomCode: code })).body).toEqual({ hasPassword: true, isLocked: false, joined: true, removed: false });
     expect((await roomApi(request, outsiderId, 'lookup', { roomCode: 'ZZZZZZ' })).status).toBe(404);
   });
 
   test('clients cannot write to collections the app does not use', async ({ request }) => {
     const url = 'http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/analytics';
     expect((await request.post(url, { data: { fields: { junk: { stringValue: 'x' } } } })).status()).toBe(403);
+  });
+});
+
+test.describe('presence (Firestore rules)', () => {
+  const DOCUMENTS = 'projects/demo-sprintro/databases/(default)/documents';
+
+  test('participants can write only their own heartbeat, stamped by the server', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    const outsiderId = await outsider(newPlayer);
+    /** Without a time, the server stamps it. */
+    const beat = async (as: typeof hostId, uid: string, time?: string) => {
+      const response = await request.post(`http://127.0.0.1:8080/v1/${DOCUMENTS}:commit`, {
+        headers: { Authorization: `Bearer ${as.token}` },
+        data: {
+          writes: [{
+            update: { name: `${DOCUMENTS}/rooms/${code}/live/presence`, fields: time ? { [uid]: { timestampValue: time } } : {} },
+            updateMask: { fieldPaths: time ? [`\`${uid}\``] : [] },
+            updateTransforms: time ? [] : [{ fieldPath: `\`${uid}\``, setToServerValue: 'REQUEST_TIME' }],
+          }],
+        },
+      });
+      return response.status();
+    };
+
+    expect(await beat(guestId, guestId.uid)).toBe(200);
+    expect(await beat(guestId, hostId.uid), 'someone else').toBe(403);
+    expect(await beat(guestId, guestId.uid, '2099-01-01T00:00:00Z'), 'a made-up time').toBe(403);
+    expect(await beat(outsiderId, outsiderId.uid), 'not in the room').toBe(403);
+    expect(await firestoreGet(request, guestId, `rooms/${code}/live/presence`)).toBe(200);
+    expect(await firestoreGet(request, outsiderId, `rooms/${code}/live/presence`)).toBe(403);
+  });
+
+  test('someone whose heartbeat stops is shown as away and does not hold up the round', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const { uid } = await identityOf(guest);
+    await guest.close();
+    await expect(host.getByText('0 of 2 voted')).toBeVisible();
+
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    const response = await request.patch(`http://127.0.0.1:8080/v1/${DOCUMENTS}/rooms/${code}/live/presence?updateMask.fieldPaths=%60${uid}%60`, {
+      headers: { Authorization: 'Bearer owner' }, // bypasses the rules
+      data: { fields: { [uid]: { timestampValue: old } } },
+    });
+    expect(response.ok()).toBe(true);
+    await expect(host.getByText('0 of 1 voted')).toBeVisible();
   });
 });
 

@@ -1,7 +1,7 @@
 ## Checks
 - `npm run check` runs the type check, lint and unit tests. It is quick and needs no servers.
 - `npm run test:e2e` needs Java 21+ for the Firebase emulators. If it can't run, say so, because the unit tests only cover pure helpers.
-- Run the tests for what you changed, once, then the full suite once at the end. For risky changes such as Firestore rules, check as much as you need to.
+- Run only the tests for the areas you changed, once. Don't run the full end-to-end suite unless asked. For risky changes such as Firestore rules, check as much as you need to.
 
 ## Things the code doesn't show
 - `firestore.rules` is deployed by hand, separately from the app. When tightening a rule, ship the client code that copes with it first, or live rooms break.

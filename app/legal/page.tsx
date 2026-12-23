@@ -13,7 +13,7 @@ const CONTACT_EMAIL = 'privacy@sprintro.dev';
 const GOVERNING_LAW_COUNTRY = '[Country]';
 
 // Update this whenever the policy text changes
-const LAST_UPDATED = '22 December 2026';
+const LAST_UPDATED = '23 December 2026';
 
 const H2 = ({ children }: { children: React.ReactNode }) => (
   <h2 className="text-2xl font-semibold text-slate-900 dark:text-[#f1f1f1] mb-4">{children}</h2>
@@ -135,9 +135,8 @@ export default function LegalPage() {
         </P>
         <UL>
           <li><strong>Theme</strong> (local storage): remembers light or dark mode.</li>
-          <li><strong>User ID and display name</strong> (local storage): keep you as the same participant when you reload or rejoin.</li>
+          <li><strong>User ID and display name</strong> (local storage): keep you as the same participant when you reload, and fill in your name next time. They stay on your device after you leave a room, until you clear them.</li>
           <li><strong>Firebase sign-in token</strong> (IndexedDB): keeps your anonymous session signed in.</li>
-          <li><strong>Room access flags and an entered room password</strong> (session storage): removed when you close the tab.</li>
         </UL>
         <P>You can clear all of this at any time in your browser settings.</P>
       </Section>

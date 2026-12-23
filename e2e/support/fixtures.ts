@@ -29,16 +29,16 @@ export async function enterName(page: Page, name: string, password?: string) {
   await page.getByRole('button', { name: 'Join Room' }).click();
 }
 
-/** Creates a room from the home page and joins it as host. Returns the room code. */
+/** Creates a room from the home page, which joins it as host. Returns the room code. */
 export async function createRoom(page: Page, { name = 'Hosty', password }: { name?: string; password?: string } = {}) {
   await page.goto('/');
+  await page.getByLabel('Your name').fill(name);
   if (password) {
     await page.getByRole('button', { name: 'Add a password' }).click();
-    await page.getByPlaceholder('Optional security password').fill(password);
+    await page.getByLabel('Room password').fill(password);
   }
   await page.getByRole('button', { name: 'Create Room', exact: true }).click();
   await page.waitForURL(/\/room\/[A-Z0-9]{6}$/);
-  await enterName(page, name); // the creator skips the password
   await expect(me(page)).toBeVisible();
   return roomCodeOf(page);
 }
@@ -46,7 +46,7 @@ export async function createRoom(page: Page, { name = 'Hosty', password }: { nam
 /** Opens the room link and joins with a name (and password, if the room has one). */
 export async function joinRoom(page: Page, code: string, name: string, password?: string) {
   await page.goto(`/room/${code}`);
-  // A player with a saved name is joined automatically; the prompt shows disabled meanwhile
+  // Someone already in the room goes straight in; everyone else gets the form
   const prompt = page.getByPlaceholder('Your name');
   await expect(async () => {
     const joined = await me(page).isVisible();

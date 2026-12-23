@@ -2,15 +2,15 @@
 
 import { memo, useMemo } from 'react';
 import type { Room } from '@/lib/firebase';
-import { canRemove, canRunRoom, isParticipantActive } from '@/lib/room-shared';
+import { canRemove, canRunRoom } from '@/lib/room-shared';
 import ParticipantCard from './ParticipantCard';
 import { sortParticipants } from './participant-utils';
 
 interface ParticipantListProps {
   room: Room;
   userId: string | null;
-  /** Current time in ms, used to decide who is away */
-  now: number;
+  /** People whose heartbeats have stopped */
+  away: ReadonlySet<string>;
   /** People whose card has yet to turn over during a reveal */
   faceDown: ReadonlySet<string>;
   onKick: (participantId: string) => void;
@@ -20,7 +20,7 @@ interface ParticipantListProps {
 }
 
 /** Host first, then co-hosts, then alphabetical by name — a stable order that doesn't jump around as people vote. */
-function ParticipantList({ room, userId, now, faceDown, onKick, onMakeHost, onSetCoHost, onClearVote }: ParticipantListProps) {
+function ParticipantList({ room, userId, away, faceDown, onKick, onMakeHost, onSetCoHost, onClearVote }: ParticipantListProps) {
   const entries = useMemo(() => sortParticipants(room.participants), [room.participants]);
   const viewer = userId ? room.participants[userId] : undefined;
 
@@ -35,7 +35,7 @@ function ParticipantList({ room, userId, now, faceDown, onKick, onMakeHost, onSe
               participant={participant}
               vote={room.votes?.[id]?.value}
               hasVoted={!!room.voted?.[id]}
-              isActive={isParticipantActive(room.presence, id, now)}
+              isActive={!away.has(id)}
               isCurrentUser={id === userId}
               votesRevealed={room.votesRevealed && !faceDown.has(id)}
               anonymousVoting={room.anonymousVoting}
