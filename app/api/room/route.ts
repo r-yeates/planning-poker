@@ -5,7 +5,7 @@ import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FEATURES, type FeatureName } from '@/lib/features';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
-import { getActiveVoterIds, isParticipantActive, SPECIAL_VOTES } from '@/lib/room-shared';
+import { getActiveVoterIds, getNudgeTargets, isParticipantActive, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
 import { anonymiseVotes } from '@/lib/anonymous-votes';
 import { checkRateLimit, peekRateLimit, ACTION_LIMITS, IP_LIMITS, PASSWORD_FAILURE_LIMIT, PASSWORD_FAILURE_WINDOW_MS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
@@ -61,6 +61,7 @@ interface RoomDoc {
   roundRecorded?: boolean;
   roundStartedAt?: number;
   roundEndedAt?: number | null;
+  nudgedAt?: number | null;
   roundHistory?: RoundResult[];
 }
 
@@ -189,7 +190,7 @@ function toTicket(parsed: ParsedTicket, id: string = randomUUID()): Ticket {
 }
 
 /** Public fields that start a fresh round. Callers must also run clearAllVotes. */
-const freshRound = () => ({ votesRevealed: false, votes: {}, voted: {}, roundRecorded: false, roundStartedAt: Date.now(), roundEndedAt: null });
+const freshRound = () => ({ votesRevealed: false, votes: {}, voted: {}, roundRecorded: false, roundStartedAt: Date.now(), roundEndedAt: null, nudgedAt: null });
 
 /**
  * History update for the revealed round. With `estimate === undefined` it records the round
@@ -549,6 +550,25 @@ const handlers: Record<string, Handler> = {
       const target = requireParticipantId(room, body.targetId);
       tx.delete(ref.collection('votes').doc(target));
       tx.update(ref, { [`voted.${target}`]: FieldValue.delete(), ...touch() });
+    });
+    return { ok: true };
+  },
+
+  /** Asks everyone who still has to vote to do so. Their browsers react to `nudgedAt` changing. */
+  async nudge(db, uid, body) {
+    const ref = roomRefFor(db, body);
+    await db.runTransaction(async (tx) => {
+      const room = await loadRoom(tx, ref);
+      requireHost(room, uid);
+      if (room.votesRevealed) throw new ApiError(409, 'Votes are already revealed');
+      const now = Date.now();
+      if (getNudgeTargets(room, uid, now).length === 0) throw new ApiError(409, 'Nobody is left to nudge');
+      const wait = (room.nudgedAt ?? 0) + NUDGE_COOLDOWN_MS - now;
+      if (wait > 0) {
+        const seconds = Math.ceil(wait / 1000);
+        throw new ApiError(429, `You just sent a nudge. Try again in ${seconds}s.`, 'nudge_cooldown', seconds);
+      }
+      tx.update(ref, { nudgedAt: now, ...touch() });
     });
     return { ok: true };
   },

@@ -21,13 +21,12 @@
     "firebase": "^11.9.1",
     "firebase-admin": "^13.8.0",
     "lint": "^1.2.2",
-    "next": "^16.1.6",
+    "next": "^16.5.3",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3.3.7",
     "@playwright/test": "^1.64.1",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^20",
@@ -36,7 +35,7 @@
     "@types/react-dom": "^19",
     "autoprefixer": "^10.4.14",
     "eslint": "9.31.0",
-    "eslint-config-next": "15.4.1",
+    "eslint-config-next": "^16.5.3",
     "firebase-tools": "^15.33.0",
     "postcss": "^8.4.24",
     "tailwindcss": "^3.3.2",

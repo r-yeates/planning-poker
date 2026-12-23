@@ -38,3 +38,15 @@ export function getActiveVoterIds(
     .filter(([id, p]) => p.role !== 'spectator' && isParticipantActive(room.presence, id, now))
     .map(([id]) => id);
 }
+
+/** The host can't nudge again until this long after the last one. */
+export const NUDGE_COOLDOWN_MS = 15_000;
+
+/** Active voters, other than the host doing the nudging, who still have to vote. */
+export function getNudgeTargets(
+  room: Parameters<typeof getActiveVoterIds>[0] & { voted?: Record<string, boolean> },
+  hostId: string,
+  now: number = Date.now()
+): string[] {
+  return getActiveVoterIds(room, now).filter((id) => id !== hostId && !room.voted?.[id]);
+}

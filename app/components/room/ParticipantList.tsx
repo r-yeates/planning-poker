@@ -12,13 +12,15 @@ interface ParticipantListProps {
   isAdmin: boolean;
   /** Current time in ms, used to decide who is away */
   now: number;
+  /** People whose card has yet to turn over during a reveal */
+  faceDown: ReadonlySet<string>;
   onKick: (participantId: string) => void;
   onMakeHost: (participantId: string) => void;
   onClearVote: (participantId: string) => void;
 }
 
 /** Host first, then alphabetical by name — a stable order that doesn't jump around as people vote. */
-function ParticipantList({ room, userId, isAdmin, now, onKick, onMakeHost, onClearVote }: ParticipantListProps) {
+function ParticipantList({ room, userId, isAdmin, now, faceDown, onKick, onMakeHost, onClearVote }: ParticipantListProps) {
   const entries = useMemo(() => sortParticipants(room.participants), [room.participants]);
 
   return (
@@ -35,11 +37,11 @@ function ParticipantList({ room, userId, isAdmin, now, onKick, onMakeHost, onCle
               isActive={isParticipantActive(room.presence, id, now)}
               isCurrentUser={id === userId}
               isAdmin={isAdmin}
-              votesRevealed={room.votesRevealed}
+              votesRevealed={room.votesRevealed && !faceDown.has(id)}
               anonymousVoting={room.anonymousVoting}
               onKick={onKick}
               onMakeHost={onMakeHost}
-              onClearVote={onClearVote}
+              onClearVote={room.votesRevealed ? undefined : onClearVote}
             />
           </li>
         ))}

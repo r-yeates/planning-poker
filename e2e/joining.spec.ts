@@ -59,7 +59,8 @@ test.describe('password-protected rooms', () => {
     await guest.goto(`/room/${code}`);
     await expect(guest.getByRole('heading', { name: 'Enter Name & Password' })).toBeVisible();
     await enterName(guest, 'Guesty', 'wrong');
-    await expect(guest.getByText('Incorrect password')).toBeVisible();
+    // By role, because the Next.js dev overlay repeats logged errors in the page
+    await expect(guest.getByRole('alert').filter({ hasText: 'Incorrect password' })).toBeVisible();
 
     await enterName(guest, 'Guesty', 'hunter2');
     await expect(me(guest)).toContainText('Guesty');
@@ -79,7 +80,7 @@ test.describe('locked rooms', () => {
     const latecomer = await newPlayer();
     await latecomer.goto(`/room/${code}`);
     await enterName(latecomer, 'Late');
-    await expect(latecomer.getByText('This room is locked and not accepting new participants.')).toBeVisible();
+    await expect(latecomer.getByRole('paragraph').filter({ hasText: 'This room is locked and not accepting new participants.' })).toBeVisible();
 
     // An existing participant can still come back
     await guest.reload();

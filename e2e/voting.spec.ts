@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect, startRoom, vote, reveal, card, participant, me, setSetting, confirmDialog } from './support/fixtures';
 
 test.describe('voting', () => {
@@ -121,6 +122,29 @@ test.describe('voting', () => {
   });
 });
 
+test.describe('nudging', () => {
+  test('the host nudges only the people who still have to vote', async ({ newPlayer }) => {
+    const { host, guests } = await startRoom(newPlayer, ['Ana', 'Bo']);
+    const [ana, bo] = guests;
+    await expect(ana.getByRole('button', { name: /^Nudge/ })).toHaveCount(0);
+    await vote(ana, 5);
+
+    await host.getByRole('button', { name: 'Nudge 1 person' }).click();
+    await expect(host.getByRole('button', { name: 'Nudge sent' })).toBeDisabled();
+
+    await expect(bo.getByText('Your vote is needed')).toBeVisible();
+    await expect(bo).toHaveTitle(/Your vote is needed/);
+    await expect(ana.getByText('Your vote is needed')).toHaveCount(0);
+    await expect(host.getByText('Your vote is needed')).toHaveCount(0);
+
+    // Voting answers the nudge
+    await vote(bo, 3);
+    await expect(bo.getByText('Your vote is needed')).toHaveCount(0);
+    await expect(bo).not.toHaveTitle(/Your vote is needed/);
+    await expect(host.getByRole('button', { name: /^Nudge/ })).toHaveCount(0);
+  });
+});
+
 test.describe('spectators', () => {
   test('cannot vote and do not hold up the round', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
@@ -150,6 +174,49 @@ test.describe('spectators', () => {
     await guest.getByRole('button', { name: 'Spectating', exact: true }).click();
     await expect(card(guest, 8)).toBeVisible();
     await expect(host.getByText('0 of 2 voted')).toBeVisible();
+  });
+});
+
+test.describe('staggered reveal', () => {
+  /** Reveals, and returns each different state of the page on the way: who has turned over, and whether the results are up. */
+  async function recordReveal(host: Page) {
+    await host.evaluate(() => {
+      const seen: string[] = [];
+      const record = () => {
+        const cards = [...document.querySelectorAll('[data-testid="participant-card"]')];
+        const flipped = cards.filter((c) => /Voted \d/.test(c.textContent ?? '')).length;
+        const inOrder = cards.slice(0, flipped).every((c) => /Voted \d/.test(c.textContent ?? ''));
+        const results = document.body.textContent?.includes('Suggested:') ? ' + results' : '';
+        const state = `${flipped}${inOrder ? '' : ' out of order'}${results}`;
+        if (seen[seen.length - 1] !== state) seen.push(state);
+      };
+      record();
+      new MutationObserver(record).observe(document.body, { subtree: true, childList: true, characterData: true });
+      (window as unknown as { seen: string[] }).seen = seen;
+    });
+    await reveal(host);
+    await expect(host.getByText('Suggested: 3pt')).toBeVisible();
+    return host.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  }
+
+  async function votedRoom(newPlayer: Parameters<typeof startRoom>[0]) {
+    const { host, guests } = await startRoom(newPlayer, ['Ana', 'Bo']);
+    await vote(host, 2);
+    await vote(guests[0], 3);
+    await vote(guests[1], 8);
+    await expect(host.getByText('Everyone has voted! Click to reveal.')).toBeVisible();
+    return host;
+  }
+
+  test('cards turn over one by one, then the results appear', async ({ newPlayer }) => {
+    const host = await votedRoom(newPlayer);
+    expect(await recordReveal(host)).toEqual(['0', '1', '2', '3', '3 + results']);
+  });
+
+  test('reduced motion shows everything at once', async ({ newPlayer }) => {
+    const host = await votedRoom(newPlayer);
+    await host.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await recordReveal(host)).toEqual(['0', '3 + results']);
   });
 });
 

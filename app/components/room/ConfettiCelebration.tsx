@@ -1,69 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 
-interface ConfettiCelebrationProps {
-  trigger: boolean;
-  onComplete?: () => void;
-}
-
-export default function ConfettiCelebration({ trigger, onComplete }: ConfettiCelebrationProps) {
-  useEffect(() => {
-    if (!trigger) return;
-
-    const fireConfetti = () => {
-      // First burst from the bottom left edge
-      confetti({
-        particleCount: 50,
-        angle: 60,
-        spread: 55,
-        origin: { x: 0, y: 1 },
-        colors: ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444']
-      });
-
-      // Second burst from the bottom right edge
-      confetti({
-        particleCount: 50,
-        angle: 120,
-        spread: 55,
-        origin: { x: 1, y: 1 },
-        colors: ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444']
-      });
-
-      // Central burst with card-like shapes from bottom center
-      setTimeout(() => {
-        confetti({
-          particleCount: 30,
-          spread: 80,
-          origin: { x: 0.5, y: 1 },
-          shapes: ['square'],
-          colors: ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444']
-        });
-      }, 200);
-
-      // Final sparkle burst from bottom center with wider spread
-      setTimeout(() => {
-        confetti({
-          particleCount: 25,
-          spread: 120,
-          startVelocity: 45,
-          origin: { x: 0.5, y: 1 },
-          colors: ['#FFD700', '#FFA500', '#FF6347', '#98FB98', '#87CEEB']
-        });
-      }, 400);
-    };
-
-    fireConfetti();
-    
-    // Call onComplete after all confetti animations
-    if (onComplete) {
-      setTimeout(onComplete, 1000);
-    }
-  }, [trigger, onComplete]);
-
-  return null; // This component doesn't render anything
-}
+const burst = (options: confetti.Options) => confetti({ ...options, disableForReducedMotion: true });
 
 // Utility function for custom confetti effects
 export const triggerVoteRevealConfetti = () => {
@@ -71,7 +10,7 @@ export const triggerVoteRevealConfetti = () => {
   const colors = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444', '#EC4899'];
   
   // Multiple bursts to create a celebration effect across full width
-  const burst1 = confetti({
+  const burst1 = burst({
     particleCount: 80,
     angle: 60,
     spread: 55,
@@ -81,7 +20,7 @@ export const triggerVoteRevealConfetti = () => {
     scalar: 1.2
   });
 
-  const burst2 = confetti({
+  const burst2 = burst({
     particleCount: 80,
     angle: 120,
     spread: 55,
@@ -93,7 +32,7 @@ export const triggerVoteRevealConfetti = () => {
 
   // Center burst with planning poker card numbers from bottom
   setTimeout(() => {
-    confetti({
+    burst({
       particleCount: 50,
       spread: 90,
       origin: { x: 0.5, y: 1 },
@@ -105,7 +44,7 @@ export const triggerVoteRevealConfetti = () => {
 
   // Additional side bursts for fuller coverage
   setTimeout(() => {
-    confetti({
+    burst({
       particleCount: 40,
       angle: 75,
       spread: 45,
@@ -115,7 +54,7 @@ export const triggerVoteRevealConfetti = () => {
       scalar: 0.9
     });
     
-    confetti({
+    burst({
       particleCount: 40,
       angle: 105,
       spread: 45,
@@ -128,7 +67,7 @@ export const triggerVoteRevealConfetti = () => {
 
   // Final celebratory burst from bottom center with maximum spread
   setTimeout(() => {
-    confetti({
+    burst({
       particleCount: 40,
       spread: 140,
       startVelocity: 35,

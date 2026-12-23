@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type ToastKind = 'error' | 'success';
+export type ToastKind = 'error' | 'success' | 'info';
+
+const TONES: Record<ToastKind, string> = {
+  error: 'border-danger-line bg-danger-soft text-danger-ink',
+  success: 'border-positive-line bg-positive-soft text-positive-ink',
+  info: 'border-accent-line bg-accent-soft text-accent-ink',
+};
 
 export interface ToastOptions {
   kind: ToastKind;
@@ -58,11 +64,11 @@ export function useToasts() {
 
 function ToastRegion({ toasts, onDismiss }: { toasts: ToastItem[]; onDismiss: (id: number) => void }) {
   const errors = toasts.filter((t) => t.kind === 'error');
-  const successes = toasts.filter((t) => t.kind === 'success');
+  const notices = toasts.filter((t) => t.kind !== 'error');
   return (
     <>
       <div className="pointer-events-none fixed top-4 left-1/2 z-50 flex w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 flex-col gap-2">
-        {successes.map((t) => <ToastCard key={t.id} toast={t} onDismiss={onDismiss} />)}
+        {notices.map((t) => <ToastCard key={t.id} toast={t} onDismiss={onDismiss} />)}
       </div>
       <div className="pointer-events-none fixed bottom-24 left-1/2 lg:bottom-4 z-50 flex w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 flex-col gap-2">
         {errors.map((t) => <ToastCard key={t.id} toast={t} onDismiss={onDismiss} />)}
@@ -78,9 +84,7 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       aria-label={toast.label}
-      className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xl ${
-        isError ? 'border-danger-line bg-danger-soft text-danger-ink' : 'border-positive-line bg-positive-soft text-positive-ink'
-      }`}
+      className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm shadow-xl ${TONES[toast.kind]}`}
     >
       <div className="min-w-0 flex-1">
         <div className="font-semibold">{toast.title}</div>

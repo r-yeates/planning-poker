@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getActiveVoterIds, isParticipantActive, presenceMs, PRESENCE_TIMEOUT_MS } from '../../lib/room-shared';
+import { getActiveVoterIds, getNudgeTargets, isParticipantActive, presenceMs, PRESENCE_TIMEOUT_MS } from '../../lib/room-shared';
 
 const NOW = 10_000_000;
 
@@ -28,4 +28,19 @@ test('getActiveVoterIds excludes spectators and absent participants', () => {
     presence: { host: NOW, watcher: NOW, away: NOW - PRESENCE_TIMEOUT_MS - 1 },
   };
   expect(getActiveVoterIds(room, NOW).sort()).toEqual(['fresh', 'host']);
+});
+
+test('getNudgeTargets lists active voters who still have to vote, but not the host', () => {
+  const room = {
+    participants: {
+      host: { role: 'voter' },
+      done: { role: 'voter' },
+      slow: { role: 'voter' },
+      watcher: { role: 'spectator' },
+      away: { role: 'voter' },
+    },
+    presence: { away: NOW - PRESENCE_TIMEOUT_MS - 1 },
+    voted: { done: true },
+  };
+  expect(getNudgeTargets(room, 'host', NOW)).toEqual(['slow']);
 });

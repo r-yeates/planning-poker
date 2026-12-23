@@ -77,6 +77,7 @@ export interface Room {
   roundRecorded?: boolean; // the current revealed round is already in roundHistory
   roundStartedAt?: number; // ms since epoch when the current round began (server clock); drives the shared round timer
   roundEndedAt?: number | null; // ms since epoch when the votes were revealed, null while voting
+  nudgedAt?: number | null; // ms since epoch when the host last nudged this round's missing voters
   votesRevealed: boolean;
   autoReveal: boolean;
   anonymousVoting: boolean; // Hide voter identities

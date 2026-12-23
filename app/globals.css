@@ -281,6 +281,17 @@ body {
   animation: toast-in 0.25s ease-out;
 }
 
+/* Three slow pulses, then a steady outline until the person votes */
+@keyframes nudge-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px var(--color-accent); }
+  50% { box-shadow: 0 0 0 7px var(--color-accent-line); }
+}
+
+.nudge-ring {
+  box-shadow: 0 0 0 1px var(--color-accent);
+  animation: nudge-pulse 1.2s ease-in-out 3;
+}
+
 /* Home page flourishes */
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(16px); }
@@ -356,6 +367,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .toast-enter,
   .vote-reveal,
+  .nudge-ring,
   .rise-in,
   .headline-shimmer,
   .blob-drift,

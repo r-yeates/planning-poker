@@ -60,23 +60,34 @@ interface VoteStatsProps {
   userId: string;
   /** From the viewer's own vote document: revealed votes don't say whose they are in anonymous rooms */
   myVote: VoteValue | null;
+  /** The cards are still turning over, so don't give the result away yet */
+  revealing: boolean;
 }
 
-function VoteStats({ room, userId, myVote }: VoteStatsProps) {
+function VoteStats({ room, userId, myVote, revealing }: VoteStatsProps) {
   const stats = useMemo(() => computeStats(room), [room.votes, room.votesRevealed, room.scaleType, room.participants]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bars start empty and grow on every reveal
+  const showResults = room.votesRevealed && !revealing;
   const [grown, setGrown] = useState(false);
   useEffect(() => {
-    if (!room.votesRevealed) {
+    if (!showResults) {
       setGrown(false);
       return;
     }
     const frame = requestAnimationFrame(() => setGrown(true));
     return () => cancelAnimationFrame(frame);
-  }, [room.votesRevealed]);
+  }, [showResults]);
 
   if (!room.votesRevealed) return null;
+  if (revealing) {
+    return (
+      <section aria-labelledby="vote-results-heading" className="panel min-h-[12rem] p-4 sm:p-6">
+        <h3 id="vote-results-heading" className="text-lg font-semibold text-ink">Vote Distribution</h3>
+        <p className="text-sm text-muted">Revealing votes…</p>
+      </section>
+    );
+  }
   if (!stats) {
     // The results take the cards' place, so say something rather than leave a gap
     return (

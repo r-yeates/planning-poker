@@ -25,6 +25,7 @@ test.describe('API authorization', () => {
     const guestId = await identityOf(guest);
     for (const [action, payload] of [
       ['reveal', {}],
+      ['nudge', {}],
       ['newRound', {}],
       ['settings', { patch: { isLocked: true } }],
       ['changeScale', { scaleType: 't-shirt' }],
@@ -34,6 +35,21 @@ test.describe('API authorization', () => {
       expect(res.status, action).toBe(403);
       expect(res.body.error, action).toBe('Only the host can do that');
     }
+  });
+
+  test('a nudge needs someone to nudge and has a cooldown that a new round clears', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    const nudge = async () => (await roomApi(request, hostId, 'nudge', { roomCode: code })).status;
+
+    expect(await nudge()).toBe(200);
+    expect(await nudge()).toBe(429);
+    await roomApi(request, hostId, 'newRound', { roomCode: code });
+    expect(await nudge()).toBe(200);
+
+    await roomApi(request, guestId, 'vote', { roomCode: code, value: 5 });
+    expect(await nudge()).toBe(409); // only the host is left
   });
 
   test('a guest cannot kick the host or make themselves host', async ({ newPlayer, request }) => {

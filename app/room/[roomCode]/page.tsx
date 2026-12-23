@@ -8,7 +8,7 @@ import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db, ensureAnonymousAuth } from '@/lib/firebase';
 import { roomAction, lookupRoom, RoomApiError } from '@/lib/room-api';
 import { FEATURES } from '@/lib/features';
-import { HEARTBEAT_MS, getActiveVoterIds } from '@/lib/room-shared';
+import { HEARTBEAT_MS, getActiveVoterIds, getNudgeTargets } from '@/lib/room-shared';
 
 import type { Room } from '@/lib/firebase';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
@@ -26,6 +26,8 @@ import ShareRoomModal from '@/app/components/room/ShareRoomModal';
 import { useToasts } from '@/app/components/global/Toast';
 import HostSettings from '@/app/components/room/HostSettings';
 import RoomChat from '@/app/components/room/RoomChat';
+import { useNudge } from '@/app/components/room/useNudge';
+import { useStaggeredReveal } from '@/app/components/room/useStaggeredReveal';
 import SideRail from '@/app/components/room/SideRail';
 import ParticipantStrip from '@/app/components/room/ParticipantStrip';
 import ParticipantList from '@/app/components/room/ParticipantList';
@@ -35,6 +37,7 @@ import EstimateControls from '@/app/components/room/EstimateControls';
 import SessionSummary from '@/app/components/room/SessionSummary';
 import Icon from '@/app/components/room/Icon';
 import PlayingCard from '@/app/components/room/PlayingCard';
+import RoomSkeleton from '@/app/components/room/RoomSkeleton';
 
 // Header buttons collapse to icons on phones
 const TOOLBAR_LABEL = 'sr-only sm:not-sr-only';
@@ -42,41 +45,6 @@ const TOOLBAR_LABEL = 'sr-only sm:not-sr-only';
 // Pinned to the bottom of the screen on phones and tablets, in the flow on desktop
 const ACTION_BAR =
   'sticky bottom-0 z-30 -mx-4 flex flex-col items-center gap-2 border-t border-border bg-canvas px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:border-0 lg:p-0';
-
-function RoomSkeleton() {
-  const block = 'bg-surface-hover rounded-lg animate-pulse';
-  return (
-    <div className="min-h-screen bg-canvas p-4 sm:px-8 sm:py-6" role="status" aria-label="Loading room">
-      <div className="mx-auto mb-6 flex max-w-7xl items-center justify-between">
-        <div className={`${block} h-8 w-36`} />
-        <div className={`${block} h-10 w-40`} />
-      </div>
-      <div className="mx-auto grid max-w-7xl gap-4 lg:grid-cols-4 lg:gap-6">
-        <div className="order-2 space-y-4 lg:order-1 lg:col-span-1">
-          <div className="panel space-y-3 p-4">
-            <div className={`${block} h-4 w-2/3`} />
-            <div className={`${block} h-2 w-full`} />
-          </div>
-          <div className="panel space-y-2 p-3">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center gap-3 rounded-xl bg-surface-sunken p-2.5">
-                <div className={`${block} h-10 w-10 rounded-full`} />
-                <div className={`${block} h-4 flex-1`} />
-                <div className={`${block} h-12 w-9`} />
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="panel order-1 grid grid-cols-4 content-start gap-2.5 p-4 sm:grid-cols-6 sm:p-6 lg:order-2 lg:col-span-3 lg:flex">
-          {Array.from({ length: 11 }, (_, i) => (
-            <div key={i} className={`${block} aspect-[5/7] rounded-xl lg:max-w-[5.5rem] lg:flex-1`} />
-          ))}
-        </div>
-      </div>
-      <span className="sr-only">Loading room…</span>
-    </div>
-  );
-}
 
 /** Full-page message for when there is no room to show. */
 function RoomMessage({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
@@ -112,11 +80,12 @@ export default function RoomPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [hasJoined, setHasJoined] = useState(false);
   const previousRoundStateRef = useRef<{votesRevealed: boolean; hasVotes: boolean} | null>(null);
+  const confettiDueRef = useRef(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
   const [isRoomSettingsCollapsed, setIsRoomSettingsCollapsed] = useState(true);
   const [wasRemoved, setWasRemoved] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const { show: showToast, region: toastRegion } = useToasts();
+  const { show: showToast, dismiss: dismissToast, region: toastRegion } = useToasts();
 
   
 
@@ -315,6 +284,18 @@ export default function RoomPage() {
     return room && userId ? (room.participants[userId]?.isHost || false) : false;
   }, [room?.participants, userId]);
 
+  // A vote just picked counts straight away, before the server confirms it
+  const owesVote =
+    !!room && !!userId && hasJoined && !isAdmin && !room.votesRevealed && selectedCard === null && !room.voted?.[userId] &&
+    !!room.participants[userId] && room.participants[userId].role !== 'spectator';
+  const { activeNudge, coolingDown: nudgeCoolingDown } = useNudge({
+    nudgedAt: room ? room.nudgedAt ?? null : undefined,
+    owesVote,
+    toasts: { show: showToast, dismiss: dismissToast },
+  });
+
+  const { faceDown, revealing } = useStaggeredReveal(room);
+
   // Detect new round and show notification
   useEffect(() => {
     if (!room || !hasJoined) return;
@@ -343,18 +324,25 @@ export default function RoomPage() {
       }
     }
 
-    // Check if this is a transition to revealed votes (trigger confetti)
+    // Check if this is a transition to revealed votes (confetti is due)
     if (previousRoundStateRef.current && 
         previousRoundStateRef.current.votesRevealed === false && 
         currentState.votesRevealed === true && 
         currentState.hasVotes === true && 
         room.confettiEnabled) {
+      confettiDueRef.current = true;
+    }
+    if (!currentState.votesRevealed) confettiDueRef.current = false;
+
+    // Celebrate once the last card has turned over
+    if (confettiDueRef.current && !revealing) {
+      confettiDueRef.current = false;
       triggerVoteRevealConfetti();
     }
     
     // Update previous state for next comparison
     previousRoundStateRef.current = currentState;
-  }, [room?.votesRevealed, room?.votes, hasJoined, showToast]);
+  }, [room?.votesRevealed, room?.votes, revealing, hasJoined, showToast]);
   // Auto-reveal once every active voter has voted. Any client may trigger it (the
   // server re-checks the conditions), with jitter so they don't all fire at once.
   const shouldAutoReveal = (() => {
@@ -395,6 +383,11 @@ export default function RoomPage() {
   const handleClearVote = (participantId: string) => {
     if (!isAdmin) return;
     return runAction('clearVote', { targetId: participantId }, 'Could not clear that vote.');
+  };
+
+  const handleNudge = () => {
+    if (!isAdmin) return;
+    return runAction('nudge', {}, 'Could not send the nudge. Please try again.');
   };
 
   const handleMakeHost = (participantId: string) => {
@@ -563,6 +556,7 @@ export default function RoomPage() {
 
   const me = userId ? room.participants[userId] : undefined;
   const isSpectating = me?.role === 'spectator';
+  const nudgeCount = userId ? getNudgeTargets(room, userId, now).length : 0;
   const readyToReveal = allVotersHaveVoted && !room.autoReveal;
 
   return (
@@ -687,6 +681,7 @@ export default function RoomPage() {
                       userId={userId}
                       isAdmin={isAdmin}
                       now={now}
+                      faceDown={faceDown}
                       onKick={handleKickParticipant}
                       onMakeHost={handleMakeHost}
                       onClearVote={handleClearVote}
@@ -732,7 +727,8 @@ export default function RoomPage() {
             />
           </div>
 
-          <div className="order-1 min-w-0 space-y-4 lg:order-2 lg:col-span-3">
+          {/* gap, not space-y: the phone-only strip would still leave a margin on desktop */}
+          <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-2 lg:col-span-3">
             {/* Current ticket — the headline of the voting area */}
             {FEATURES.ticketEntry && (room.ticket || isAdmin) && (
               <div className="panel p-4 sm:px-6">
@@ -760,14 +756,14 @@ export default function RoomPage() {
 
             {/* Phone-only glance at who has voted; the full list is in the People tab */}
             <div className="lg:hidden">
-              <ParticipantStrip room={room} userId={userId} now={now} />
+              <ParticipantStrip room={room} userId={userId} now={now} faceDown={faceDown} />
             </div>
 
             {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
             {room.votesRevealed ? (
-              <VoteStats room={room} userId={userId ?? ''} myVote={selectedCard} />
+              <VoteStats room={room} userId={userId ?? ''} myVote={selectedCard} revealing={revealing} />
             ) : (
-              <VotingCards room={room} userId={userId} selectedCard={selectedCard} onVote={handleVote} />
+              <VotingCards room={room} userId={userId} selectedCard={selectedCard} nudge={activeNudge} onVote={handleVote} />
             )}
 
             {isAdmin && !room.votesRevealed && (
@@ -777,7 +773,20 @@ export default function RoomPage() {
                 </button>
                 {readyToReveal && <p className="text-sm font-medium text-positive-ink">Everyone has voted! Click to reveal.</p>}
                 {!allVotersHaveVoted && (
-                  <p className="text-sm text-muted">{voterCount === 0 ? 'No voters in room' : `${votedCount} of ${voterCount} voted`}</p>
+                  <div className="flex flex-wrap items-center justify-center gap-x-2">
+                    <p className="text-sm text-muted">{voterCount === 0 ? 'No voters in room' : `${votedCount} of ${voterCount} voted`}</p>
+                    {nudgeCount > 0 && (
+                      <button
+                        onClick={handleNudge}
+                        disabled={nudgeCoolingDown}
+                        className="btn btn-ghost focus-ring px-2.5 py-1.5 text-accent-ink"
+                        title="Remind everyone who hasn't voted yet"
+                      >
+                        <Icon name={nudgeCoolingDown ? 'check' : 'bell'} />
+                        {nudgeCoolingDown ? 'Nudge sent' : `Nudge ${nudgeCount} ${nudgeCount === 1 ? 'person' : 'people'}`}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -788,7 +797,7 @@ export default function RoomPage() {
               </p>
             )}
 
-            {/* After reveal: host records the agreed estimate; everyone sees it once saved */}
+            {/* After reveal: host records the agreed estimate (which is prefilled, so not before the cards have turned); everyone sees it once saved */}
             {room.votesRevealed && !FEATURES.finalEstimates && isAdmin && (
               <div className={ACTION_BAR}>
                 <button onClick={handleReset} className="btn btn-primary focus-ring w-full py-3 text-base sm:w-auto sm:min-w-[16rem]">
@@ -796,7 +805,7 @@ export default function RoomPage() {
                 </button>
               </div>
             )}
-            {room.votesRevealed && FEATURES.finalEstimates && (
+            {room.votesRevealed && !revealing && FEATURES.finalEstimates && (
               <EstimateControls room={room} isAdmin={isAdmin} onFinalize={handleFinalize} onRevote={handleRevote} onSkip={handleReset} />
             )}
 
