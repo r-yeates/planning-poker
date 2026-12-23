@@ -24,11 +24,8 @@ export function getAvatarColor(id: string, anonymous = false) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-/** Host first, then alphabetical by name — a stable order that doesn't jump around as people vote. */
-export function sortParticipants<T extends { name: string; isHost: boolean }>(participants: Record<string, T>): [string, T][] {
-  return Object.entries(participants).sort(([, a], [, b]) => {
-    if (a.isHost && !b.isHost) return -1;
-    if (!a.isHost && b.isHost) return 1;
-    return a.name.localeCompare(b.name);
-  });
+/** Host first, then co-hosts, then alphabetical by name — a stable order that doesn't jump around as people vote. */
+export function sortParticipants<T extends { name: string; isHost: boolean; isCoHost?: boolean }>(participants: Record<string, T>): [string, T][] {
+  const rank = (p: T) => (p.isHost ? 0 : p.isCoHost ? 1 : 2);
+  return Object.entries(participants).sort(([, a], [, b]) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }

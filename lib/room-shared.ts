@@ -39,16 +39,44 @@ export function getActiveVoterIds(
     .map(([id]) => id);
 }
 
-/** The host can't nudge again until this long after the last one. */
-export const NUDGE_COOLDOWN_MS = 15_000;
+interface RoomRoles {
+  isHost: boolean;
+  isCoHost?: boolean;
+}
 
-/** Active voters, other than the host doing the nudging, who still have to vote. */
-export function getNudgeTargets(
-  room: Parameters<typeof getActiveVoterIds>[0] & { voted?: Record<string, boolean> },
-  hostId: string,
+/** The host and co-hosts can run the session; only the host can change roles. */
+export function canRunRoom(participant: RoomRoles | undefined): boolean {
+  return !!participant && (participant.isHost || !!participant.isCoHost);
+}
+
+/** The host can remove anyone else; a co-host only people without a role. */
+export function canRemove(actor: RoomRoles | undefined, target: RoomRoles): boolean {
+  if (!actor || target.isHost) return false;
+  return actor.isHost || (!!actor.isCoHost && !target.isCoHost);
+}
+
+/** Who may become host when `leavingId` leaves: the first of these groups with anyone in it. */
+export function nextHostCandidates(
+  room: { participants: Record<string, RoomRoles>; presence?: Record<string, unknown> },
+  leavingId: string,
   now: number = Date.now()
 ): string[] {
-  return getActiveVoterIds(room, now).filter((id) => id !== hostId && !room.voted?.[id]);
+  const everyone = Object.keys(room.participants).filter((id) => id !== leavingId);
+  const active = everyone.filter((id) => isParticipantActive(room.presence, id, now));
+  const coHosts = (ids: string[]) => ids.filter((id) => room.participants[id].isCoHost);
+  return [coHosts(active), active, coHosts(everyone), everyone].find((group) => group.length > 0) ?? [];
+}
+
+/** Nobody can nudge again until this long after the last one. */
+export const NUDGE_COOLDOWN_MS = 15_000;
+
+/** Active voters, other than whoever is doing the nudging, who still have to vote. */
+export function getNudgeTargets(
+  room: Parameters<typeof getActiveVoterIds>[0] & { voted?: Record<string, boolean> },
+  senderId: string,
+  now: number = Date.now()
+): string[] {
+  return getActiveVoterIds(room, now).filter((id) => id !== senderId && !room.voted?.[id]);
 }
 
 /** The room with this user marked as having voted, for showing a pick before the server confirms it. */

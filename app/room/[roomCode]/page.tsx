@@ -8,7 +8,7 @@ import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db, ensureAnonymousAuth } from '@/lib/firebase';
 import { roomAction, lookupRoom, RoomApiError } from '@/lib/room-api';
 import { FEATURES } from '@/lib/features';
-import { HEARTBEAT_MS, getActiveVoterIds, getNudgeTargets, withOwnVote } from '@/lib/room-shared';
+import { HEARTBEAT_MS, canRunRoom, getActiveVoterIds, getNudgeTargets, withOwnVote } from '@/lib/room-shared';
 
 import type { Room } from '@/lib/firebase';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
@@ -217,7 +217,7 @@ export default function RoomPage() {
       },
       async (error) => {
         clearTimeout(slowTimer);
-        // Access ends when the host removes us, and also when the room is deleted; ask which it was
+        // Access ends when we are removed, and also when the room is deleted; ask which it was
         let message = 'Failed to connect to room';
         if (error.code === 'permission-denied') {
           try {
@@ -297,10 +297,9 @@ export default function RoomPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Memoized admin status
-  const isAdmin = useMemo(() => {
-    return room && userId ? (room.participants[userId]?.isHost || false) : false;
-  }, [room?.participants, userId]);
+  const me = room && userId ? room.participants[userId] : undefined;
+  const isAdmin = canRunRoom(me); // the host or a co-host
+  const isHost = !!me?.isHost; // only the host can change roles
 
   // For showing who has voted: your own pick appears at once. Revealing still goes by the votes the server has saved.
   const displayRoom = useMemo(
@@ -308,10 +307,10 @@ export default function RoomPage() {
     [room, userId, selectedCard]
   );
 
-  // A vote just picked counts straight away, before the server confirms it
+  // A vote just picked counts straight away, before the server confirms it. Whoever sent the nudge isn't asked to answer it.
   const owesVote =
-    !!room && !!userId && hasJoined && !isAdmin && !room.votesRevealed && selectedCard === null && !room.voted?.[userId] &&
-    !!room.participants[userId] && room.participants[userId].role !== 'spectator';
+    !!room && !!userId && hasJoined && room.nudgedBy !== userId && !room.votesRevealed && selectedCard === null && !room.voted?.[userId] &&
+    !!me && me.role !== 'spectator';
   const { activeNudge, coolingDown: nudgeCoolingDown } = useNudge({
     nudgedAt: room ? room.nudgedAt ?? null : undefined,
     owesVote,
@@ -415,8 +414,13 @@ export default function RoomPage() {
   };
 
   const handleMakeHost = (participantId: string) => {
-    if (!isAdmin) return;
+    if (!isHost) return;
     return runAction('makeHost', { targetId: participantId }, 'Could not hand over the host role.');
+  };
+
+  const handleSetCoHost = (participantId: string, coHost: boolean) => {
+    if (!isHost) return;
+    return runAction('setCoHost', { targetId: participantId, coHost }, 'Could not change the co-host role.');
   };
 
   const handleReveal = () => {
@@ -471,7 +475,7 @@ export default function RoomPage() {
     if (!room || !userId) return;
     const left = await confirm({
       title: 'Leave the room?',
-      message: isAdmin ? 'The host role will pass to another participant.' : undefined,
+      message: isHost ? 'The host role will pass to another participant.' : undefined,
       confirmLabel: 'Leave',
       destructive: true,
     });
@@ -495,7 +499,7 @@ export default function RoomPage() {
     router.push('/');
   };
 
-  // Room settings (host only; enforced again on the server)
+  // Room settings (host and co-hosts only; enforced again on the server)
   const updateRoomSetting = async (patch: Record<string, boolean>) => {
     if (!isAdmin || !room) return;
     // Apply immediately so the toggle feels instant; the snapshot confirms it, and a failure rolls it back
@@ -531,7 +535,7 @@ export default function RoomPage() {
   if (wasRemoved) {
     return (
       <RoomMessage title="You were removed" actions={<button onClick={() => router.push('/')} className="btn btn-primary focus-ring">Back to home</button>}>
-        The host removed you from this room, so you can&apos;t rejoin it.
+        You were removed from this room, so you can&apos;t rejoin it.
       </RoomMessage>
     );
   }
@@ -578,7 +582,6 @@ export default function RoomPage() {
     : 0;
   const isRoomOld = createdAtMs > 0 && Date.now() - createdAtMs > 24 * 60 * 60 * 1000;
 
-  const me = userId ? room.participants[userId] : undefined;
   const isSpectating = me?.role === 'spectator';
   const nudgeCount = userId ? getNudgeTargets(room, userId, now).length : 0;
   const readyToReveal = allVotersHaveVoted && !room.autoReveal;
@@ -661,7 +664,7 @@ export default function RoomPage() {
                 <VoteProgressIndicator room={displayRoom} />
               </div>
 
-              {/* Read-only summary of the room's settings for everyone but the host */}
+              {/* Read-only summary of the room's settings for everyone who can't change them */}
               {!isAdmin && (
                 <div className="flex flex-wrap gap-1.5 border-t border-border px-4 py-3" aria-label="Room settings">
                   {[
@@ -703,11 +706,11 @@ export default function RoomPage() {
                     <ParticipantList
                       room={displayRoom}
                       userId={userId}
-                      isAdmin={isAdmin}
                       now={now}
                       faceDown={faceDown}
                       onKick={handleKickParticipant}
                       onMakeHost={handleMakeHost}
+                      onSetCoHost={handleSetCoHost}
                       onClearVote={handleClearVote}
                     />
                   ),

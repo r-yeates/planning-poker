@@ -74,6 +74,58 @@ test.describe('participant management', () => {
     await expect(me(guest)).toContainText('Host');
   });
 
+  test('the host can appoint a co-host and take the role back', async ({ newPlayer }) => {
+    const { host, guest } = await startRoom(newPlayer);
+    await participant(host, 'Guesty').getByRole('button', { name: 'Make Co-host' }).click();
+
+    await expect(me(guest)).toContainText('Co-host');
+    for (const page of [host, guest]) {
+      await expect(page.getByRole('button', { name: 'Room Settings' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Reveal Votes' })).toBeVisible();
+    }
+
+    await participant(host, 'Guesty').getByRole('button', { name: 'Remove Co-host' }).click();
+    await expect(guest.getByRole('button', { name: 'Room Settings' })).toHaveCount(0);
+    await expect(guest.getByRole('button', { name: 'Reveal Votes' })).toHaveCount(0);
+    await expect(me(guest)).not.toContainText('Co-host');
+    await expect(host.getByRole('button', { name: 'Room Settings' })).toBeVisible();
+  });
+
+  test('a co-host can remove guests but gets no role buttons', async ({ newPlayer }) => {
+    const { host, guests } = await startRoom(newPlayer, ['Ana', 'Bo']);
+    const [ana] = guests;
+    await participant(host, 'Ana').getByRole('button', { name: 'Make Co-host' }).click();
+
+    await expect(participant(ana, 'Bo').getByRole('button', { name: 'Remove participant' })).toHaveCount(1);
+    await expect(ana.getByRole('button', { name: /Make Host|Co-host/ })).toHaveCount(0);
+    await expect(participant(ana, 'Hosty').getByRole('button')).toHaveCount(0);
+  });
+
+  test('when the host leaves, a co-host takes over before a guest', async ({ newPlayer }) => {
+    const { host, guests } = await startRoom(newPlayer, ['Ana', 'Bo']);
+    const [ana, bo] = guests;
+    await participant(host, 'Bo').getByRole('button', { name: 'Make Co-host' }).click();
+    await expect(me(bo)).toContainText('Co-host');
+
+    await host.getByRole('button', { name: 'Leave' }).click();
+    await confirmDialog(host, 'Leave');
+    await host.waitForURL('/');
+
+    await expectParticipantCount(ana, 2);
+    await expect(me(bo).getByText('Host', { exact: true })).toBeVisible();
+    await expect(me(bo)).not.toContainText('Co-host');
+    await expect(ana.getByRole('button', { name: 'Room Settings' })).toHaveCount(0);
+  });
+
+  test('a co-host who leaves is not told the host role will pass on', async ({ newPlayer }) => {
+    const { host, guest } = await startRoom(newPlayer);
+    await participant(host, 'Guesty').getByRole('button', { name: 'Make Co-host' }).click();
+    await expect(me(guest)).toContainText('Co-host');
+    await guest.getByRole('button', { name: 'Leave' }).click();
+    await expect(guest.getByRole('alertdialog')).toBeVisible();
+    await expect(guest.getByRole('alertdialog')).not.toContainText('host role');
+  });
+
   test('cancelling the leave dialog keeps you in the room', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
     await guest.getByRole('button', { name: 'Leave' }).click();

@@ -47,7 +47,8 @@ export const ensureAnonymousAuth = (): Promise<string> => {
 // Types for our Firestore data
 export interface Participant {
   name: string;
-  isHost: boolean;
+  isHost: boolean; // exactly one per room
+  isCoHost?: boolean; // appointed by the host to help run the room; never set on the host
   role: 'voter' | 'spectator' | 'admin';
 }
 
@@ -77,7 +78,8 @@ export interface Room {
   roundRecorded?: boolean; // the current revealed round is already in roundHistory
   roundStartedAt?: number; // ms since epoch when the current round began (server clock); drives the shared round timer
   roundEndedAt?: number | null; // ms since epoch when the votes were revealed, null while voting
-  nudgedAt?: number | null; // ms since epoch when the host last nudged this round's missing voters
+  nudgedAt?: number | null; // ms since epoch when this round's missing voters were last nudged
+  nudgedBy?: string | null; // uid of whoever sent that nudge
   votesRevealed: boolean;
   autoReveal: boolean;
   anonymousVoting: boolean; // Hide voter identities

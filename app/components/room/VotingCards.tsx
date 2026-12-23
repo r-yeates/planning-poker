@@ -10,7 +10,7 @@ interface VotingCardsProps {
   room: Room;
   userId: string | null;
   selectedCard: number | string | null;
-  /** The host's nudge this person still has to answer, if any */
+  /** The nudge this person still has to answer, if any */
   nudge?: number | null;
   onVote: (value: number | string) => void;
 }

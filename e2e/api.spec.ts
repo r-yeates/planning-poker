@@ -20,7 +20,7 @@ test.describe('API authorization', () => {
     expect((await roomApi(request, me, 'join', { roomCode: code, name: 'x'.repeat(41) })).status).toBe(400);
   });
 
-  test('host-only actions are refused for guests', async ({ newPlayer, request }) => {
+  test('host and co-host actions are refused for guests', async ({ newPlayer, request }) => {
     const { code, guest } = await startRoom(newPlayer);
     const guestId = await identityOf(guest);
     for (const [action, payload] of [
@@ -33,8 +33,57 @@ test.describe('API authorization', () => {
     ] as const) {
       const res = await roomApi(request, guestId, action, { roomCode: code, ...payload });
       expect(res.status, action).toBe(403);
-      expect(res.body.error, action).toBe('Only the host can do that');
+      expect(res.body.error, action).toBe('Only the host or a co-host can do that');
     }
+  });
+
+  test('a co-host can run the session but not change roles or remove the host or another co-host', async ({ newPlayer, request }) => {
+    const { code, host, guests } = await startRoom(newPlayer, ['Ana', 'Bo', 'Cy']);
+    const [hostId, ana, bo, cy] = await Promise.all([host, ...guests].map(identityOf));
+    const as = async (who: typeof hostId, action: string, payload: Record<string, unknown> = {}) =>
+      (await roomApi(request, who, action, { roomCode: code, ...payload })).status;
+
+    expect(await as(hostId, 'setCoHost', { targetId: ana.uid, coHost: true })).toBe(200);
+    expect(await as(hostId, 'setCoHost', { targetId: ana.uid, coHost: true }), 'repeating it is harmless').toBe(200);
+    expect(await as(hostId, 'setCoHost', { targetId: bo.uid, coHost: true })).toBe(200);
+
+    expect(await as(ana, 'reveal')).toBe(200);
+    expect(await as(ana, 'newRound')).toBe(200);
+    expect(await as(ana, 'settings', { patch: { autoReveal: true } })).toBe(200);
+
+    expect(await as(ana, 'kick', { targetId: hostId.uid }), 'remove the host').toBe(403);
+    expect(await as(ana, 'kick', { targetId: bo.uid }), 'remove a co-host').toBe(403);
+    expect(await as(ana, 'makeHost', { targetId: ana.uid })).toBe(403);
+    expect(await as(ana, 'setCoHost', { targetId: cy.uid, coHost: true })).toBe(403);
+    expect(await as(ana, 'setCoHost', { targetId: bo.uid, coHost: false })).toBe(403);
+    expect(await as(ana, 'kick', { targetId: cy.uid }), 'remove a guest').toBe(200);
+
+    expect(await as(hostId, 'setCoHost', { targetId: ana.uid, coHost: false })).toBe(200);
+    expect(await as(ana, 'reveal'), 'after losing the role').toBe(403);
+    expect(await as(hostId, 'kick', { targetId: bo.uid }), 'the host removes a co-host').toBe(200);
+  });
+
+  test('setCoHost needs a boolean and a participant other than the host', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    const setCoHost = async (payload: Record<string, unknown>) =>
+      (await roomApi(request, hostId, 'setCoHost', { roomCode: code, ...payload })).status;
+    expect(await setCoHost({ targetId: guestId.uid })).toBe(400);
+    expect(await setCoHost({ targetId: guestId.uid, coHost: 'yes' })).toBe(400);
+    expect(await setCoHost({ targetId: hostId.uid, coHost: true })).toBe(400);
+    expect(await setCoHost({ targetId: 'nobody', coHost: true })).toBe(404);
+  });
+
+  test('a co-host who is made host is no longer a co-host, and the old host is neither', async ({ newPlayer, request }) => {
+    const { code, host, guest } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    const guestId = await identityOf(guest);
+    await roomApi(request, hostId, 'setCoHost', { roomCode: code, targetId: guestId.uid, coHost: true });
+    expect((await roomApi(request, hostId, 'makeHost', { roomCode: code, targetId: guestId.uid })).status).toBe(200);
+    expect((await roomApi(request, hostId, 'reveal', { roomCode: code })).status).toBe(403);
+    await expect(me(guest).getByText('Host', { exact: true })).toBeVisible();
+    await expect(me(guest).getByText('Co-host', { exact: true })).toHaveCount(0);
   });
 
   test('a nudge needs someone to nudge and has a cooldown that a new round clears', async ({ newPlayer, request }) => {
@@ -52,12 +101,13 @@ test.describe('API authorization', () => {
     expect(await nudge()).toBe(409); // only the host is left
   });
 
-  test('a guest cannot kick the host or make themselves host', async ({ newPlayer, request }) => {
+  test('a guest cannot kick the host or give themselves a role', async ({ newPlayer, request }) => {
     const { code, host, guest } = await startRoom(newPlayer);
     const hostId = await identityOf(host);
     const guestId = await identityOf(guest);
     expect((await roomApi(request, guestId, 'kick', { roomCode: code, targetId: hostId.uid })).status).toBe(403);
     expect((await roomApi(request, guestId, 'makeHost', { roomCode: code, targetId: guestId.uid })).status).toBe(403);
+    expect((await roomApi(request, guestId, 'setCoHost', { roomCode: code, targetId: guestId.uid, coHost: true })).status).toBe(403);
     await expect(participant(guest, 'Hosty')).toContainText('Host');
   });
 

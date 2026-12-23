@@ -13,8 +13,8 @@ interface UseNudgeOptions {
 }
 
 /**
- * Reacts to the host's nudge. `activeNudge` identifies the nudge this person still has to answer, or is
- * null. `coolingDown` is true while the host has to wait before sending another.
+ * Reacts to a nudge from the host or a co-host. `activeNudge` identifies the nudge this person still has to answer, or is
+ * null. `coolingDown` is true while nobody can send another.
  */
 export function useNudge({ nudgedAt, owesVote, toasts: { show, dismiss } }: UseNudgeOptions) {
   const [activeNudge, setActiveNudge] = useState<number | null>(null);
@@ -54,7 +54,7 @@ export function useNudge({ nudgedAt, owesVote, toasts: { show, dismiss } }: UseN
       kind: 'info',
       key: 'nudge',
       title: 'Your vote is needed',
-      description: 'The host is waiting for your estimate',
+      description: 'The team is waiting for your estimate',
       dismissLabel: 'Dismiss notification',
       duration: 8000,
     });

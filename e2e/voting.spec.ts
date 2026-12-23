@@ -159,6 +159,26 @@ test.describe('nudging', () => {
     await expect(bo).not.toHaveTitle(/Your vote is needed/);
     await expect(host.getByRole('button', { name: /^Nudge/ })).toHaveCount(0);
   });
+
+  test('a host’s nudge reaches a co-host', async ({ newPlayer }) => {
+    const { host, guest } = await startRoom(newPlayer);
+    await participant(host, 'Guesty').getByRole('button', { name: 'Make Co-host' }).click();
+    await expect(me(guest)).toContainText('Co-host');
+
+    await host.getByRole('button', { name: 'Nudge 1 person' }).click();
+    await expect(guest.getByText('Your vote is needed')).toBeVisible();
+    await expect(host.getByText('Your vote is needed')).toHaveCount(0);
+  });
+
+  test('a co-host’s nudge reaches the host but not themselves', async ({ newPlayer }) => {
+    const { host, guest } = await startRoom(newPlayer);
+    await participant(host, 'Guesty').getByRole('button', { name: 'Make Co-host' }).click();
+
+    await guest.getByRole('button', { name: 'Nudge 1 person' }).click();
+    await expect(host.getByText('Your vote is needed')).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Nudge sent' })).toBeDisabled();
+    await expect(guest.getByText('Your vote is needed')).toHaveCount(0);
+  });
 });
 
 test.describe('spectators', () => {

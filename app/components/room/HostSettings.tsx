@@ -18,7 +18,7 @@ interface HostSettingsProps {
   onToggleLock: () => void;
 }
 
-/** Collapsible host-only room settings. */
+/** Collapsible room settings, for the host and co-hosts. */
 function HostSettings({
   room,
   collapsed,

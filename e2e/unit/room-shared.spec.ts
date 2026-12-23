@@ -1,5 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { getActiveVoterIds, getNudgeTargets, isParticipantActive, presenceMs, PRESENCE_TIMEOUT_MS, withOwnVote } from '../../lib/room-shared';
+import {
+  canRemove,
+  canRunRoom,
+  getActiveVoterIds,
+  getNudgeTargets,
+  isParticipantActive,
+  nextHostCandidates,
+  presenceMs,
+  PRESENCE_TIMEOUT_MS,
+  withOwnVote,
+} from '../../lib/room-shared';
 
 const NOW = 10_000_000;
 
@@ -43,6 +53,44 @@ test('getNudgeTargets lists active voters who still have to vote, but not the ho
     voted: { done: true },
   };
   expect(getNudgeTargets(room, 'host', NOW)).toEqual(['slow']);
+});
+
+const HOST = { isHost: true };
+const CO_HOST = { isHost: false, isCoHost: true };
+const GUEST = { isHost: false };
+
+test('canRunRoom allows the host and co-hosts', () => {
+  expect(canRunRoom(HOST)).toBe(true);
+  expect(canRunRoom(CO_HOST)).toBe(true);
+  expect(canRunRoom(GUEST)).toBe(false);
+  expect(canRunRoom({ isHost: false, isCoHost: false })).toBe(false);
+  expect(canRunRoom(undefined)).toBe(false);
+});
+
+test('canRemove lets the host remove anyone else, and a co-host only ordinary participants', () => {
+  expect(canRemove(HOST, CO_HOST)).toBe(true);
+  expect(canRemove(HOST, GUEST)).toBe(true);
+  expect(canRemove(HOST, HOST)).toBe(false);
+  expect(canRemove(CO_HOST, HOST)).toBe(false);
+  expect(canRemove(CO_HOST, CO_HOST)).toBe(false);
+  expect(canRemove(CO_HOST, GUEST)).toBe(true);
+  expect(canRemove(GUEST, HOST)).toBe(false);
+  expect(canRemove(GUEST, CO_HOST)).toBe(false);
+  expect(canRemove(GUEST, GUEST)).toBe(false);
+  expect(canRemove(undefined, GUEST)).toBe(false);
+});
+
+test('nextHostCandidates prefers active co-hosts, then anyone active, then co-hosts, then anyone', () => {
+  const participants = { host: HOST, co: CO_HOST, co2: CO_HOST, guest: GUEST };
+  const away = NOW - PRESENCE_TIMEOUT_MS;
+  const candidates = (presence: Record<string, number>) => nextHostCandidates({ participants, presence }, 'host', NOW);
+
+  expect(candidates({})).toEqual(['co', 'co2']);
+  expect(candidates({ co: away })).toEqual(['co2']);
+  expect(candidates({ co: away, co2: away })).toEqual(['guest']);
+  expect(candidates({ co: away, co2: away, guest: away })).toEqual(['co', 'co2']);
+  expect(nextHostCandidates({ participants: { host: HOST, guest: GUEST }, presence: { guest: away } }, 'host', NOW)).toEqual(['guest']);
+  expect(nextHostCandidates({ participants: { host: HOST } }, 'host', NOW)).toEqual([]);
 });
 
 test('withOwnVote marks the user as voted, without touching the original', () => {

@@ -29,10 +29,10 @@ The servers build into `.next-e2e*`, so they can run alongside your own `next de
 | `home.spec.ts` | Creating rooms, joining by code, templates, unknown codes |
 | `joining.spec.ts` | Name prompt, passwords, locked rooms, rejoining |
 | `voting.spec.ts` | Vote privacy, statistics, special cards, spectators, auto-reveal |
-| `host-controls.spec.ts` | Host handover, clearing votes, removing people, settings, scales |
+| `host-controls.spec.ts` | Host handover, co-hosts, clearing votes, removing people, settings, scales |
 | `collaboration.spec.ts` | Chat, invite modal, timer, keyboard shortcuts |
 | `layout.spec.ts` | Phone and desktop layouts, loading state |
-| `api.spec.ts` | Server checks called directly: auth, host-only actions, password lockout, Firestore rules, rate limiting |
+| `api.spec.ts` | Server checks called directly: auth, host and co-host permissions, password lockout, Firestore rules, rate limiting |
 | `features/` | Tickets, backlog, final estimates, session summary and CSV export |
 
 ## Writing tests
