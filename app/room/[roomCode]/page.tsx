@@ -10,6 +10,7 @@ import { ensureAnonymousAuth } from '@/lib/firebase-auth';
 import { roomAction, lookupRoom, wasJustJoined, RoomApiError } from '@/lib/room-api';
 import { saveName } from '@/lib/join-form';
 import { FEATURES } from '@/lib/features';
+import { createPacer } from '@/lib/pacer';
 import { canRunRoom, getActiveVoterIds, getNudgeTargets, withOwnRole, withOwnVote } from '@/lib/room-shared';
 
 import type { Room } from '@/lib/firebase';
@@ -45,6 +46,9 @@ import RoomSkeleton from '@/app/components/room/RoomSkeleton';
 
 // How long the first connection to a room may struggle before we say so
 const SLOW_CONNECTION_MS = 8_000;
+
+// Keeps someone changing their vote repeatedly within the server's limit of 60 a minute
+const VOTE_INTERVAL_MS = 1_100;
 
 // Header buttons collapse to icons on phones
 const TOOLBAR_LABEL = 'sr-only sm:not-sr-only';
@@ -90,6 +94,11 @@ export default function RoomPage() {
   const [needsPassword, setNeedsPassword] = useState(false);
   const joinInFlightRef = useRef(false);
   const voteQueueRef = useRef<Promise<void>>(Promise.resolve()); // votes and role changes, in the order they were made
+  const [votePacer] = useState(() => createPacer(VOTE_INTERVAL_MS));
+  const voteChangeRef = useRef(0); // identifies the latest vote
+  const votePendingRef = useRef(false); // the latest vote is still to be saved
+  const savedVoteRef = useRef<number | string | null>(null); // your vote as the server has it
+  const savedRoomRef = useRef<Room | null>(null); // for reading the room after waiting
   const [showShareModal, setShowShareModal] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
@@ -272,10 +281,18 @@ export default function RoomPage() {
     if (!userId || !hasJoined) return;
     return onSnapshot(
       doc(db, 'rooms', roomId, 'votes', userId),
-      (snapshot) => setSelectedCard(snapshot.exists() ? (snapshot.data().value as number | string) : null),
+      (snapshot) => {
+        savedVoteRef.current = snapshot.exists() ? (snapshot.data().value as number | string) : null;
+        // A pick that is still on its way stays on screen
+        if (!votePendingRef.current) setSelectedCard(savedVoteRef.current);
+      },
       (error) => console.error('Vote subscription error:', error)
     );
   }, [roomId, userId, hasJoined]);
+
+  useEffect(() => {
+    savedRoomRef.current = savedRoom;
+  }, [savedRoom]);
 
   const away = usePresence(roomId, userId, hasJoined && room !== null);
 
@@ -370,13 +387,32 @@ export default function RoomPage() {
     // Prevent voting if votes are revealed
     if (room.votesRevealed) return;
 
-    const previous = selectedCard;
+    const change = ++voteChangeRef.current;
+    const round = room.roundStartedAt;
+    const superseded = () => change !== voteChangeRef.current;
+    votePendingRef.current = true;
     setSelectedCard(value); // optimistic; the own-vote listener confirms
+
     // Send votes one at a time: concurrent vote transactions can commit out of order,
     // so a quick 3 → 21 change could otherwise end up saved as 3
-    const send = voteQueueRef.current.then(() => runAction('vote', { value }, 'Your vote was not saved. Please try again.'));
-    voteQueueRef.current = send.then(() => undefined);
-    if (!(await send)) setSelectedCard(previous);
+    const send = voteQueueRef.current.then(async () => {
+      if (superseded()) return;
+      await votePacer.wait();
+      if (superseded()) return;
+      const current = savedRoomRef.current;
+      // The round may have ended while this was waiting
+      let saved = !!current && !current.votesRevealed && current.roundStartedAt === round;
+      if (saved && !(current?.voted?.[userId] && savedVoteRef.current === value)) {
+        votePacer.mark();
+        saved = await runAction('vote', { value }, 'Your vote was not saved. Please try again.');
+        if (saved) savedVoteRef.current = value;
+      }
+      if (superseded()) return;
+      votePendingRef.current = false;
+      setSelectedCard(saved ? value : savedVoteRef.current);
+    });
+    voteQueueRef.current = send;
+    await send;
   };
 
   const handleKickParticipant = async (participantId: string) => {
@@ -406,8 +442,11 @@ export default function RoomPage() {
     return runAction('setCoHost', { targetId: participantId, coHost }, 'Could not change the co-host role.');
   };
 
-  const handleReveal = () => {
+  const handleReveal = async () => {
     if (!isAdmin) return;
+    // Get your own latest pick in first
+    votePacer.flush();
+    await voteQueueRef.current;
     // Confetti is triggered by the reveal transition effect for every client
     return runAction('reveal', {}, 'Could not reveal the votes. Please try again.');
   };
@@ -462,7 +501,10 @@ export default function RoomPage() {
       runAction('toggleRole', { spectator: role === 'spectator' }, 'Could not change your role.')
     );
     voteQueueRef.current = send.then(() => undefined);
-    if (await send) setRoom((current) => (current ? withOwnRole(current, userId, role) : current));
+    if (await send) {
+      if (role === 'spectator') savedVoteRef.current = null;
+      setRoom((current) => (current ? withOwnRole(current, userId, role) : current));
+    }
     else if (role === 'spectator') setSelectedCard((current) => current ?? previousCard);
     if (roleChangeRef.current === change) setPendingRole(null);
   };
@@ -649,7 +691,11 @@ export default function RoomPage() {
               aria-pressed={isSpectating}
             >
               <RoleIcon isSpectating={isSpectating} />
-              <span className={TOOLBAR_LABEL}>{isSpectating ? 'Spectating' : 'Voting'}</span>
+              {/* Both labels share one cell, so the button keeps the width of the longer one */}
+              <span className={`${TOOLBAR_LABEL} sm:grid`}>
+                <span className={`col-start-1 row-start-1 ${isSpectating ? '' : 'invisible'}`}>Spectating</span>
+                <span className={`col-start-1 row-start-1 ${isSpectating ? 'invisible' : ''}`}>Voting</span>
+              </span>
             </button>
           )}
 

@@ -46,6 +46,7 @@ export default function KeyboardShortcuts({
     const handleKeyPress = (e: KeyboardEvent) => {
       // Leave browser and system shortcuts alone: Cmd/Ctrl+R must reload, not reveal the votes
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat) return; // holding a key down counts as one press
 
       // Don't trigger shortcuts when typing in a field or picking from a dropdown
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
