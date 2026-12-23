@@ -11,9 +11,9 @@
 // ---- Defaults: change these to turn a feature off for everyone ----
 const DEFAULTS = {
   /** Host can set the ticket being estimated (title / Jira, GitHub, Linear link). */
-  ticketEntry: false,
+  ticketEntry: true,
   /** Paste a list of tickets and step through them. Requires ticketEntry. */
-  backlog: false,
+  backlog: true,
   /** Host records the agreed estimate after reveal; rounds are saved to history. */
   finalEstimates: false,
   /** Session summary modal with copy / CSV export. Requires finalEstimates. */

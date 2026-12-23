@@ -14,6 +14,7 @@ const appEnv = (distDir: string, flags: Record<string, string>) => ({
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'localhost',
   FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
   FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+  CRON_SECRET: 'e2e-cron-secret',
   ...flags,
 });
 

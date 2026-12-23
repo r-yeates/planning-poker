@@ -100,9 +100,8 @@ test.describe('final estimates', () => {
 
   test('CSV export neutralises spreadsheet formulas in ticket titles', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
-    await host.getByRole('button', { name: '+ Set ticket' }).click();
-    await host.getByLabel('Paste a Jira, GitHub or Linear link, or type a title').fill('=1+2 totals');
-    await host.getByRole('button', { name: 'Save', exact: true }).click();
+    await addBacklog(host, ['=1+2 totals']);
+    await openTab(host, 'People');
 
     await vote(host, 1);
     await vote(guest, 1);

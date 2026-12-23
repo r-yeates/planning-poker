@@ -756,8 +756,8 @@ export default function RoomPage() {
 
           {/* gap, not space-y: the phone-only strip would still leave a margin on desktop */}
           <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-2 lg:col-span-3">
-            {/* Current ticket — the headline of the voting area */}
-            {FEATURES.ticketEntry && (room.ticket || isAdmin) && (
+            {/* Current ticket — the headline of the voting area. With a backlog, tickets are added there, so there is no empty state */}
+            {FEATURES.ticketEntry && (room.ticket || (isAdmin && !FEATURES.backlog)) && (
               <div className="panel p-4 sm:px-6">
                 <TicketPanel
                   ticket={room.ticket}

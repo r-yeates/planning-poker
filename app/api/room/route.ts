@@ -26,7 +26,7 @@ export const runtime = 'nodejs';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alikes (0/O, 1/I)
 const CODE_LENGTH = 6;
 const CODE_PATTERN = /^[A-Z0-9]{4,10}$/;
-const ROOM_TTL_MS = 3 * 24 * 60 * 60 * 1000; // idle rooms expire (needs a Firestore TTL policy on `expiresAt`)
+const ROOM_TTL_MS = 3 * 24 * 60 * 60 * 1000; // idle rooms expire and are deleted by /api/cron/delete-expired-rooms
 const PASSWORD_MIN_LENGTH = 6;
 // Backstop against guessing from many addresses; each client is stopped long before this
 const ROOM_MAX_PASSWORD_FAILURES = 200;
