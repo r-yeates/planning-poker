@@ -8,7 +8,7 @@ import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db, ensureAnonymousAuth } from '@/lib/firebase';
 import { roomAction, lookupRoom, RoomApiError } from '@/lib/room-api';
 import { FEATURES } from '@/lib/features';
-import { HEARTBEAT_MS, getActiveVoterIds, getNudgeTargets } from '@/lib/room-shared';
+import { HEARTBEAT_MS, getActiveVoterIds, getNudgeTargets, withOwnVote } from '@/lib/room-shared';
 
 import type { Room } from '@/lib/firebase';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
@@ -302,6 +302,12 @@ export default function RoomPage() {
     return room && userId ? (room.participants[userId]?.isHost || false) : false;
   }, [room?.participants, userId]);
 
+  // For showing who has voted: your own pick appears at once. Revealing still goes by the votes the server has saved.
+  const displayRoom = useMemo(
+    () => (room && userId && selectedCard !== null ? withOwnVote(room, userId) : room),
+    [room, userId, selectedCard]
+  );
+
   // A vote just picked counts straight away, before the server confirms it
   const owesVote =
     !!room && !!userId && hasJoined && !isAdmin && !room.votesRevealed && selectedCard === null && !room.voted?.[userId] &&
@@ -563,7 +569,7 @@ export default function RoomPage() {
     );
   }
 
-  if (!room) return <RoomSkeleton />;
+  if (!room || !displayRoom) return <RoomSkeleton />;
 
   // Room age warning (> 24 hours)
   const createdAtMs = room.createdAt
@@ -652,7 +658,7 @@ export default function RoomPage() {
           <div className="order-2 min-w-0 space-y-4 lg:order-1 lg:col-span-1">
             <div className="panel">
               <div className="p-4">
-                <VoteProgressIndicator room={room} />
+                <VoteProgressIndicator room={displayRoom} />
               </div>
 
               {/* Read-only summary of the room's settings for everyone but the host */}
@@ -695,7 +701,7 @@ export default function RoomPage() {
                   label: 'People',
                   render: () => (
                     <ParticipantList
-                      room={room}
+                      room={displayRoom}
                       userId={userId}
                       isAdmin={isAdmin}
                       now={now}
@@ -774,7 +780,7 @@ export default function RoomPage() {
 
             {/* Phone-only glance at who has voted; the full list is in the People tab */}
             <div className="lg:hidden">
-              <ParticipantStrip room={room} userId={userId} now={now} faceDown={faceDown} />
+              <ParticipantStrip room={displayRoom} userId={userId} now={now} faceDown={faceDown} />
             </div>
 
             {/* Voting cards, replaced by the results in the same spot once votes are revealed, so nothing jumps */}
