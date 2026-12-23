@@ -50,3 +50,10 @@ export function getNudgeTargets(
 ): string[] {
   return getActiveVoterIds(room, now).filter((id) => id !== hostId && !room.voted?.[id]);
 }
+
+/** The room with this user marked as having voted, for showing a pick before the server confirms it. */
+export function withOwnVote<T extends { votesRevealed: boolean; voted?: Record<string, boolean> }>(room: T, userId: string): T {
+  // Once revealed, only saved votes count
+  if (room.votesRevealed || room.voted?.[userId]) return room;
+  return { ...room, voted: { ...room.voted, [userId]: true } };
+}

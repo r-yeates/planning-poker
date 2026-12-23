@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getActiveVoterIds, getNudgeTargets, isParticipantActive, presenceMs, PRESENCE_TIMEOUT_MS } from '../../lib/room-shared';
+import { getActiveVoterIds, getNudgeTargets, isParticipantActive, presenceMs, PRESENCE_TIMEOUT_MS, withOwnVote } from '../../lib/room-shared';
 
 const NOW = 10_000_000;
 
@@ -43,4 +43,17 @@ test('getNudgeTargets lists active voters who still have to vote, but not the ho
     voted: { done: true },
   };
   expect(getNudgeTargets(room, 'host', NOW)).toEqual(['slow']);
+});
+
+test('withOwnVote marks the user as voted, without touching the original', () => {
+  const room = { votesRevealed: false, voted: { other: true } };
+  expect(withOwnVote(room, 'me').voted).toEqual({ other: true, me: true });
+  expect(room.voted).toEqual({ other: true });
+});
+
+test('withOwnVote leaves a revealed or already saved vote alone', () => {
+  const revealed = { votesRevealed: true, voted: {} };
+  const saved = { votesRevealed: false, voted: { me: true } };
+  expect(withOwnVote(revealed, 'me')).toBe(revealed);
+  expect(withOwnVote(saved, 'me')).toBe(saved);
 });

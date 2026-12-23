@@ -17,6 +17,22 @@ test.describe('voting', () => {
     await expect(participant(guest, 'Hosty')).toContainText('3');
   });
 
+  test('your own vote shows at once, and is taken back if it cannot be saved', async ({ newPlayer }) => {
+    const { guest } = await startRoom(newPlayer);
+    let failVote = () => {};
+    const held = new Promise<void>((resolve) => (failVote = resolve));
+    await guest.route('**/api/room', async (route) => {
+      if (route.request().postDataJSON()?.action !== 'vote') return route.continue();
+      await held;
+      await route.abort();
+    });
+
+    await card(guest, 5).click();
+    await expect(me(guest)).toContainText('✓ Voted'); // the request is still waiting
+    failVote();
+    await expect(me(guest)).toContainText('Waiting...');
+  });
+
   test('a voter can change their vote before the reveal', async ({ newPlayer }) => {
     const { host, guest } = await startRoom(newPlayer);
     await vote(guest, 3);
