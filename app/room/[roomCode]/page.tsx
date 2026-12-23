@@ -39,6 +39,9 @@ import Icon from '@/app/components/room/Icon';
 import PlayingCard from '@/app/components/room/PlayingCard';
 import RoomSkeleton from '@/app/components/room/RoomSkeleton';
 
+// How long the first connection to a room may struggle before we say so
+const SLOW_CONNECTION_MS = 8_000;
+
 // Header buttons collapse to icons on phones
 const TOOLBAR_LABEL = 'sr-only sm:not-sr-only';
 
@@ -187,19 +190,33 @@ export default function RoomPage() {
   useEffect(() => {
     if (!userId || !hasJoined || isLeavingRoom) return;
     let cancelled = false;
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
 
     const unsubscribe = onSnapshot(
       doc(db, 'rooms', roomId),
       (snapshot) => {
         if (!snapshot.exists()) {
-          setError('Room not found');
+          // When the connection fails, Firestore answers from its empty local cache and keeps retrying.
+          // That says nothing about the room, so keep waiting for the server.
+          if (snapshot.metadata.fromCache) {
+            slowTimer ??= setTimeout(
+              () => setError('Having trouble connecting to the room. Still trying…'),
+              SLOW_CONNECTION_MS
+            );
+          } else {
+            clearTimeout(slowTimer);
+            setError('Room not found');
+          }
           return;
         }
+        clearTimeout(slowTimer);
+        setError(''); // connected after all
         const next = snapshot.data() as Room;
         if (next.participants[userId]) setRoom(next);
         else setWasRemoved(true);
       },
       async (error) => {
+        clearTimeout(slowTimer);
         // Access ends when the host removes us, and also when the room is deleted; ask which it was
         let message = 'Failed to connect to room';
         if (error.code === 'permission-denied') {
@@ -223,6 +240,7 @@ export default function RoomPage() {
 
     return () => {
       cancelled = true;
+      clearTimeout(slowTimer);
       unsubscribe();
     };
   }, [roomId, userId, hasJoined, isLeavingRoom]);

@@ -44,6 +44,26 @@ test.describe('name prompt', () => {
   });
 });
 
+test.describe('unreliable connection', () => {
+  test('a new room is not reported missing when Firestore is unreachable, and opens once it is back', async ({ newPlayer }) => {
+    const host = await newPlayer();
+    const listen = /google\.firestore\.v1\.Firestore\/Listen\//;
+    await host.route(listen, (route) => route.abort());
+
+    await host.goto('/');
+    await host.getByRole('button', { name: 'Create Room', exact: true }).click();
+    await host.waitForURL(/\/room\/[A-Z0-9]{6}$/);
+    await enterName(host, 'Hosty');
+
+    // Whichever message comes first must be the connection one
+    const message = host.getByText(/Room not found|Having trouble connecting/);
+    await expect(message).toHaveText(/Having trouble connecting/, { timeout: 20_000 });
+
+    await host.unroute(listen);
+    await expect(me(host)).toBeVisible({ timeout: 30_000 }); // Firestore retries with a growing delay
+  });
+});
+
 test.describe('password-protected rooms', () => {
   test('the creator joins without the password', async ({ newPlayer }) => {
     const host = await newPlayer();
