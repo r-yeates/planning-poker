@@ -43,6 +43,10 @@ test.describe('parseTicketLine', () => {
     });
   });
 
+  test('a badly encoded Linear URL is still accepted', () => {
+    expect(parseTicketLine('https://linear.app/acme/issue/ENG-12/%zz')).toMatchObject({ key: 'ENG-12', title: '%zz' });
+  });
+
   test('other links are kept as generic links', () => {
     expect(parseTicketLine('Spec (https://example.com/spec)')).toEqual({ title: 'Spec', url: 'https://example.com/spec', source: 'link' });
   });

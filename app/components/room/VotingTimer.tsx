@@ -22,47 +22,24 @@ const VotingTimer = ({ room, isAdmin }: VotingTimerProps) => {
   const notificationTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  const startTime = room.timer?.isRunning ? room.timer.startTime : null;
+  const duration = room.timer?.duration ?? 0;
+
+  // Worked out from the clock each time, because background tabs run timers late or not at all
   useEffect(() => {
-    if (room.timer && room.timer.isRunning && room.timer.startTime) {
-      const now = Date.now();
-      const elapsed = Math.floor((now - room.timer.startTime) / 1000);
-      const remaining = Math.max(0, room.timer.duration - elapsed);
+    const update = () => {
+      const remaining = startTime ? Math.max(0, duration - Math.floor((Date.now() - startTime) / 1000)) : 0;
       setRemainingTime(remaining);
-      setIsRunning(remaining > 0 && room.timer.isRunning);
-      
-      // Track that timer was running
-      if (remaining > 0) {
-        setWasRunning(true);
-      }
-    } else {
-      setRemainingTime(0);
-      setIsRunning(false);
-    }
-  }, [room.timer]);
-
-  // Timer countdown effect
-  useEffect(() => {
-    let interval: NodeJS.Timeout | null = null;
-
-    if (isRunning && remainingTime > 0) {
-      interval = setInterval(() => {
-        setRemainingTime((prev) => {
-          const newTime = prev - 1;
-          if (newTime <= 0) {
-            setIsRunning(false);
-            return 0;
-          }
-          return newTime;
-        });
-      }, 1000);
-    }
-
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
+      setIsRunning(remaining > 0);
+      if (remaining > 0) setWasRunning(true);
+      return remaining;
     };
-  }, [isRunning, remainingTime]);
+    if (update() === 0) return;
+    const interval = setInterval(() => {
+      if (update() === 0) clearInterval(interval);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [startTime, duration]);
 
   useEffect(() => {
     // Only show notification if timer was actually running and now reached 0

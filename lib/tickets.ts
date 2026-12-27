@@ -20,7 +20,13 @@ const URL_PATTERN = /https?:\/\/[^\s<>"']+/i;
 const KEY_PATTERN = /^([A-Z][A-Z0-9]+-\d+)\b[\s:\-–—]*(.*)$/i;
 
 const humanize = (slug: string) => {
-  const words = decodeURIComponent(slug).replace(/[-_]+/g, ' ').trim();
+  let text = slug;
+  try {
+    text = decodeURIComponent(slug);
+  } catch {
+    // Badly encoded link; show it as it is
+  }
+  const words = text.replace(/[-_]+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : '';
 };
 

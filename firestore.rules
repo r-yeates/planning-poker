@@ -11,6 +11,12 @@ service cloud.firestore {
         && request.auth.uid in get(roomPath(roomId)).data.participants;
     }
 
+    // Each heartbeat can cost a read for everyone in the room, so nobody may send them in a loop.
+    // Clients send one about every 55 seconds, and carry on if one is refused.
+    function isSpacedOut(presence) {
+      return request.time > presence.get(request.auth.uid, timestamp.value(0)) + duration.value(20, 's');
+    }
+
     match /rooms/{roomId} {
       // Participants only. Everyone else asks /api/room (`lookup`, `join`), which checks
       // the password, the lock and removals.
@@ -27,7 +33,8 @@ service cloud.firestore {
         && request.auth.uid in resource.data.participants
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presence'])
         && request.resource.data.presence.diff(resource.data.presence).affectedKeys().hasOnly([request.auth.uid])
-        && request.resource.data.presence[request.auth.uid] == request.time;
+        && request.resource.data.presence[request.auth.uid] == request.time
+        && isSpacedOut(resource.data.presence);
 
       // Who is here: uid → last heartbeat. Participants write only their own, stamped with the server's time.
       match /live/presence {
@@ -37,7 +44,8 @@ service cloud.firestore {
         }
         allow get: if isParticipant(roomId);
         allow create: if isParticipant(roomId) && isOwnHeartbeat(request.resource.data.keys().toSet());
-        allow update: if isParticipant(roomId) && isOwnHeartbeat(request.resource.data.diff(resource.data).affectedKeys());
+        allow update: if isParticipant(roomId) && isOwnHeartbeat(request.resource.data.diff(resource.data).affectedKeys())
+          && isSpacedOut(resource.data);
       }
 
       // Password hash, creator id and attempt counters — server only
@@ -55,7 +63,8 @@ service cloud.firestore {
       // Chat: participants only, authored as themselves under their own name, no edits/deletes.
       // The time comes from the sender's device, so allow for a clock that is a few minutes out.
       match /messages/{messageId} {
-        allow read: if isParticipant(roomId);
+        allow get: if isParticipant(roomId);
+        allow list: if isParticipant(roomId) && request.query.limit <= 100; // MESSAGE_LIMIT in RoomChat.tsx
         allow create: if isParticipant(roomId)
           && request.resource.data.keys().hasOnly(['userId', 'name', 'text', 'timestamp'])
           && request.resource.data.userId == request.auth.uid

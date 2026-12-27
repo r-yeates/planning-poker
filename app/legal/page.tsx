@@ -13,7 +13,7 @@ const CONTACT_EMAIL = 'privacy@sprintro.dev';
 const GOVERNING_LAW_COUNTRY = '[Country]';
 
 // Update this whenever the policy text changes
-const LAST_UPDATED = '23 December 2026';
+const LAST_UPDATED = '27 December 2026';
 
 const H2 = ({ children }: { children: React.ReactNode }) => (
   <h2 className="text-2xl font-semibold text-slate-900 dark:text-[#f1f1f1] mb-4">{children}</h2>
@@ -146,7 +146,11 @@ export default function LegalPage() {
         <UL>
           <li>When the last participant leaves a room, the room and all of its data (votes, tickets, chat) are deleted.</li>
           <li>Rooms with no activity are deleted automatically after 3 days.</li>
-          <li>When you leave a room, or a host or co-host removes you, your name and votes in that room are deleted.</li>
+          <li>
+            When you leave a room, or a host or co-host removes you, your name, votes and chat messages in that room
+            are deleted. Votes already revealed in a room with anonymous voting stay, because they no longer say whose
+            they are and removing one would show everyone which was yours.
+          </li>
           <li>IP addresses used for rate limiting are held in memory only, for about 10 minutes.</li>
           <li>The visitor sessions used for page view statistics are discarded after 24 hours. The statistics themselves do not identify you.</li>
           <li>Our hosting provider keeps server logs for a short period, normally no more than 30 days.</li>

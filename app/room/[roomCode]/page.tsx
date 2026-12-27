@@ -30,6 +30,7 @@ import { useToasts } from '@/app/components/global/Toast';
 import HostSettings from '@/app/components/room/HostSettings';
 import RoomChat from '@/app/components/room/RoomChat';
 import { useNudge } from '@/app/components/room/useNudge';
+import { useIdleTab } from '@/app/components/room/useIdleTab';
 import { usePresence } from '@/app/components/room/usePresence';
 import { useStaggeredReveal } from '@/app/components/room/useStaggeredReveal';
 import SideRail from '@/app/components/room/SideRail';
@@ -207,9 +208,11 @@ export default function RoomPage() {
     };
   }, [roomId, userId, lookupAttempt, checkRoom]);
 
+  const connected = !useIdleTab(savedRoom);
+
   // Subscribe to the room once we are in it. Leaving unsubscribes first, so it can't look like a removal.
   useEffect(() => {
-    if (!userId || !hasJoined || isLeavingRoom) return;
+    if (!userId || !hasJoined || isLeavingRoom || !connected) return;
     let cancelled = false;
     let slowTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -254,7 +257,7 @@ export default function RoomPage() {
       clearTimeout(slowTimer);
       unsubscribe();
     };
-  }, [roomId, userId, hasJoined, isLeavingRoom, checkRoom]);
+  }, [roomId, userId, hasJoined, isLeavingRoom, connected, checkRoom]);
 
   // Show a transient error for failed actions instead of failing silently
   const showActionError = useCallback((err: unknown, fallback: string) => {
@@ -278,7 +281,7 @@ export default function RoomPage() {
 
   // Your own vote is private until reveal; read it from your own vote document
   useEffect(() => {
-    if (!userId || !hasJoined) return;
+    if (!userId || !hasJoined || !connected) return;
     return onSnapshot(
       doc(db, 'rooms', roomId, 'votes', userId),
       (snapshot) => {
@@ -288,13 +291,13 @@ export default function RoomPage() {
       },
       (error) => console.error('Vote subscription error:', error)
     );
-  }, [roomId, userId, hasJoined]);
+  }, [roomId, userId, hasJoined, connected]);
 
   useEffect(() => {
     savedRoomRef.current = savedRoom;
   }, [savedRoom]);
 
-  const away = usePresence(roomId, userId, hasJoined && room !== null);
+  const away = usePresence(roomId, userId, hasJoined && room !== null && connected);
 
   const me = room && userId ? room.participants[userId] : undefined;
   const isAdmin = canRunRoom(me); // the host or a co-host
@@ -418,7 +421,7 @@ export default function RoomPage() {
   const handleKickParticipant = async (participantId: string) => {
     if (!isAdmin || !room) return;
     const name = room.anonymousVoting ? 'this participant' : room.participants[participantId]?.name ?? 'this participant';
-    if (!(await confirm({ title: `Remove ${name}?`, message: "They won't be able to rejoin this room.", confirmLabel: 'Remove', destructive: true }))) return;
+    if (!(await confirm({ title: `Remove ${name}?`, message: "They won't be able to rejoin this room. Their votes and chat messages will be deleted.", confirmLabel: 'Remove', destructive: true }))) return;
     return runAction('kick', { targetId: participantId }, 'Could not remove that participant.');
   };
 
@@ -513,7 +516,7 @@ export default function RoomPage() {
     if (!room || !userId) return;
     const left = await confirm({
       title: 'Leave the room?',
-      message: isHost ? 'The host role will pass to another participant.' : undefined,
+      message: `Your votes and chat messages will be deleted.${isHost ? ' The host role will pass to another participant.' : ''}`,
       confirmLabel: 'Leave',
       destructive: true,
     });
@@ -803,6 +806,7 @@ export default function RoomPage() {
                       render: (active: boolean) => (
                         <RoomChat
                           active={active}
+                          connected={connected}
                           onUnreadChange={setChatUnread}
                           roomId={roomId}
                           userId={userId}

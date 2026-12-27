@@ -5,7 +5,7 @@ import { collection, addDoc, onSnapshot, query, orderBy, limitToLast } from 'fir
 import { db } from '@/lib/firebase';
 import Icon from './Icon';
 
-// Only the most recent messages are loaded
+// Only the most recent messages are loaded. firestore.rules refuses more than 100
 const MESSAGE_LIMIT = 100;
 
 interface ChatMessage {
@@ -22,11 +22,13 @@ interface RoomChatProps {
   userName: string;
   /** Whether the chat's tab is showing */
   active?: boolean;
+  /** False while the browser tab is idle, to stop listening for messages */
+  connected?: boolean;
   /** Reports the number of messages that arrived while the chat wasn't being viewed. */
   onUnreadChange?: (count: number) => void;
 }
 
-export default function RoomChat({ roomId, userId, userName, active = true, onUnreadChange }: RoomChatProps) {
+export default function RoomChat({ roomId, userId, userName, active = true, connected = true, onUnreadChange }: RoomChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -36,6 +38,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
   // Ids rather than a count: once the limit is reached, new messages push out old ones and the count stays put
   const loadedIdsRef = useRef<string[]>([]);
   const seenIdsRef = useRef(new Set<string>());
+  const oldestLoadedRef = useRef<number | null>(null);
 
   const isViewingRef = useRef(active);
   isViewingRef.current = active;
@@ -47,6 +50,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
   }, [unreadCount]);
 
   useEffect(() => {
+    if (!connected) return;
     const q = query(
       collection(db, 'rooms', roomId, 'messages'),
       orderBy('timestamp', 'asc'),
@@ -58,6 +62,10 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
         id: d.id,
         ...(d.data() as Omit<ChatMessage, 'id'>),
       }));
+      // Deleted messages (someone left) let older ones back into the window, and those aren't new
+      const oldest = oldestLoadedRef.current;
+      if (oldest !== null) msgs.filter((m) => m.timestamp < oldest).forEach((m) => seenIdsRef.current.add(m.id));
+      oldestLoadedRef.current = msgs[0]?.timestamp ?? null;
       setMessages(msgs);
       loadedIdsRef.current = msgs.map((m) => m.id);
 
@@ -70,7 +78,7 @@ export default function RoomChat({ roomId, userId, userName, active = true, onUn
     });
 
     return unsub;
-  }, [roomId]);
+  }, [roomId, connected]);
 
   // Switching to the chat's tab marks everything as read
   useEffect(() => {

@@ -120,10 +120,17 @@ export async function openSettings(host: Page) {
   await expect(autoReveal).toBeVisible();
 }
 
+/** Flips a setting and waits until the server has saved it, because the switch itself moves straight away. */
 export async function setSetting(host: Page, label: string, on: boolean) {
   await openSettings(host);
   const toggle = host.getByRole('switch', { name: label });
-  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) {
+    const saved = host.waitForResponse(
+      (r) => r.url().endsWith('/api/room') && (r.request().postDataJSON() as { action?: string } | null)?.action === 'settings'
+    );
+    await toggle.click();
+    expect((await saved).ok(), `${label} saved`).toBe(true);
+  }
   await expect(toggle).toHaveAttribute('aria-checked', String(on));
 }
 

@@ -5,6 +5,9 @@ export const PRESENCE_TIMEOUT_MS = 120_000;
 /** How often a joined client refreshes its own presence. */
 export const HEARTBEAT_MS = 55_000; // under a minute, because background tabs only run timers once a minute
 
+/** Everyone in a room is stored in one document, which is sent to all of them on every change. */
+export const MAX_PARTICIPANTS = 100;
+
 export const SPECIAL_VOTES: readonly (number | string)[] = ['?', '☕'];
 
 /** Milliseconds for a Firestore Timestamp (client or admin), number, or null when unknown/pending. */

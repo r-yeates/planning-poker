@@ -20,6 +20,18 @@ test.describe('API authorization', () => {
     expect((await roomApi(request, me, 'join', { roomCode: code, name: 'x'.repeat(41) })).status).toBe(400);
   });
 
+  test('built-in property names and bodies that are not objects are refused', async ({ newPlayer, request }) => {
+    const { code, host } = await startRoom(newPlayer);
+    const hostId = await identityOf(host);
+    expect((await roomApi(request, hostId, 'changeScale', { roomCode: code, scaleType: 'toString' })).status).toBe(400);
+    expect((await roomApi(request, hostId, 'makeHost', { roomCode: code, targetId: 'constructor' })).status).toBe(404);
+    expect((await roomApi(request, hostId, 'settings', { roomCode: code, patch: 'autoReveal' })).status).toBe(400);
+    for (const data of ['not json', 'null', '[]']) {
+      const headers = { Authorization: `Bearer ${hostId.token}`, 'Content-Type': 'application/json' };
+      expect((await request.post('/api/room', { headers, data: Buffer.from(data) })).status(), data).toBe(400);
+    }
+  });
+
   test('host and co-host actions are refused for guests', async ({ newPlayer, request }) => {
     const { code, guest } = await startRoom(newPlayer);
     const guestId = await identityOf(guest);
@@ -238,6 +250,12 @@ test.describe('presence (Firestore rules)', () => {
       return response.status();
     };
 
+    expect(await beat(guestId, guestId.uid), 'moments after joining').toBe(403);
+    const lastBeat = await request.patch(`http://127.0.0.1:8080/v1/${DOCUMENTS}/rooms/${code}/live/presence?updateMask.fieldPaths=%60${guestId.uid}%60`, {
+      headers: { Authorization: 'Bearer owner' }, // bypasses the rules
+      data: { fields: { [guestId.uid]: { timestampValue: new Date(Date.now() - 30_000).toISOString() } } },
+    });
+    expect(lastBeat.ok()).toBe(true);
     expect(await beat(guestId, guestId.uid)).toBe(200);
     expect(await beat(guestId, hostId.uid), 'someone else').toBe(403);
     expect(await beat(guestId, guestId.uid, '2099-01-01T00:00:00Z'), 'a made-up time').toBe(403);
@@ -258,7 +276,83 @@ test.describe('presence (Firestore rules)', () => {
       data: { fields: { [uid]: { timestampValue: old } } },
     });
     expect(response.ok()).toBe(true);
+    await host.reload(); // presence is only fetched with each heartbeat, and the first is sent on load
     await expect(host.getByText('0 of 1 voted')).toBeVisible();
+  });
+});
+
+test.describe('leaving', () => {
+  const ADMIN = { Authorization: 'Bearer owner' }; // bypasses the rules
+  const roomUrl = (code: string) => `http://127.0.0.1:8080/v1/projects/demo-sprintro/databases/(default)/documents/rooms/${code}`;
+
+  for (const how of ['leaving', 'being removed'] as const) {
+    test(`${how} deletes that person’s name, revealed vote and chat messages, and nobody else’s`, async ({ newPlayer, request }) => {
+      const { code, host, guest } = await startRoom(newPlayer);
+      const hostId = await identityOf(host);
+      const guestId = await identityOf(guest);
+      await vote(guest, 5);
+      await vote(host, 8);
+      await reveal(host);
+      for (const [uid, name] of [[guestId.uid, 'Guesty'], [hostId.uid, 'Hosty']]) {
+        const response = await request.post(`${roomUrl(code)}/messages`, {
+          headers: ADMIN,
+          data: { fields: { userId: { stringValue: uid }, name: { stringValue: name }, text: { stringValue: 'hi' }, timestamp: { integerValue: String(Date.now()) } } },
+        });
+        expect(response.ok()).toBe(true);
+      }
+
+      const done = how === 'leaving'
+        ? await roomApi(request, guestId, 'leave', { roomCode: code })
+        : await roomApi(request, hostId, 'kick', { roomCode: code, targetId: guestId.uid });
+      expect(done.status).toBe(200);
+
+      const room = JSON.stringify((await (await request.get(roomUrl(code), { headers: ADMIN })).json()).fields);
+      expect(room).not.toContain(guestId.uid);
+      expect(room).not.toContain('Guesty');
+      expect(room).toContain('Hosty');
+      const messages = JSON.stringify(await (await request.get(`${roomUrl(code)}/messages`, { headers: ADMIN })).json());
+      expect(messages).not.toContain('Guesty');
+      expect(messages).toContain('Hosty');
+    });
+  }
+
+  test('someone joining as the last person leaves never ends up in a deleted room', async ({ newPlayer, request }) => {
+    const ownerId = await outsider(newPlayer);
+    const joinerId = await outsider(newPlayer);
+    for (let i = 0; i < 4; i++) {
+      const { body } = await roomApi(request, ownerId, 'create', { name: 'Owner' });
+      const [left, joined] = await Promise.all([
+        roomApi(request, ownerId, 'leave', { roomCode: body.roomCode }),
+        roomApi(request, joinerId, 'join', { roomCode: body.roomCode, name: 'Joiner' }),
+      ]);
+      expect(left.status).toBe(200);
+      expect([200, 404]).toContain(joined.status);
+      const lookup = await roomApi(request, joinerId, 'lookup', { roomCode: body.roomCode });
+      expect(lookup.status, `join gave ${joined.status}`).toBe(joined.status);
+    }
+  });
+
+  test('a full room turns people away', async ({ newPlayer, request }) => {
+    const { code } = await startRoom(newPlayer, []);
+    const ids = Array.from({ length: 99 }, (_, i) => `filler${i}`);
+    const filler = { mapValue: { fields: { name: { stringValue: 'Filler' }, isHost: { booleanValue: false }, role: { stringValue: 'voter' } } } };
+    const documents = 'projects/demo-sprintro/databases/(default)/documents';
+    const filled = await request.post(`http://127.0.0.1:8080/v1/${documents}:commit`, {
+      headers: ADMIN,
+      data: {
+        writes: [{
+          update: {
+            name: `${documents}/rooms/${code}`,
+            fields: { participants: { mapValue: { fields: Object.fromEntries(ids.map((id) => [id, filler])) } } },
+          },
+          updateMask: { fieldPaths: ids.map((id) => `participants.${id}`) },
+        }],
+      },
+    });
+    expect(filled.ok()).toBe(true);
+    const refused = await roomApi(request, await outsider(newPlayer), 'join', { roomCode: code, name: 'Late' });
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('room_full');
   });
 });
 

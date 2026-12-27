@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomInt, randomUUID } from 'crypto';
-import { FieldValue, Timestamp, type Firestore, type Transaction, type DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type Firestore, type Transaction, type DocumentReference, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FEATURES, type FeatureName } from '@/lib/features';
 import { ESTIMATION_SCALES, type ScaleType } from '@/lib/estimation-scales';
 import { hashPassword, verifyPassword, type StoredPassword } from '@/lib/room-passwords';
-import { getActiveVoterIds, getAwayIds, getNudgeTargets, canRemove, canRunRoom, nextHostCandidates, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
+import { getActiveVoterIds, getAwayIds, getNudgeTargets, canRemove, canRunRoom, nextHostCandidates, MAX_PARTICIPANTS, NUDGE_COOLDOWN_MS, SPECIAL_VOTES } from '@/lib/room-shared';
 import { MAX_NAME_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, ROOM_CODE_LENGTH } from '@/lib/join-form';
 import { anonymiseVotes } from '@/lib/anonymous-votes';
+import { withoutVoter } from '@/lib/forget-voter';
 import { checkRateLimit, peekRateLimit, ACTION_LIMITS, IP_LIMITS, PASSWORD_FAILURE_LIMIT, PASSWORD_FAILURE_WINDOW_MS } from '@/lib/rate-limit';
 import { parseTicketLine, parseTicketList, MAX_BACKLOG, type ParsedTicket, type Ticket } from '@/lib/tickets';
 
@@ -32,6 +33,7 @@ const ROOM_TTL_MS = 3 * 24 * 60 * 60 * 1000; // idle rooms expire and are delete
 // Backstop against guessing from many addresses; each client is stopped long before this
 const ROOM_MAX_PASSWORD_FAILURES = 200;
 const FIRESTORE_ALREADY_EXISTS = 6;
+const MAX_BATCH = 500;
 
 class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string, public retryAfterSec?: number) {
@@ -64,6 +66,7 @@ interface RoomDoc {
   nudgedAt?: number | null;
   nudgedBy?: string | null;
   roundHistory?: RoundResult[];
+  closed?: boolean; // the last participant has left and the room is being deleted
 }
 
 interface RoundResult {
@@ -100,6 +103,11 @@ async function authenticate(req: NextRequest): Promise<string> {
   }
 }
 
+function asObject(value: unknown, message: string): Body {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new ApiError(400, message);
+  return value as Body;
+}
+
 function str(body: Body, key: string, max = 200): string {
   const v = body[key];
   if (typeof v !== 'string' || !v || v.length > max) throw new ApiError(400, `Invalid ${key}`);
@@ -113,7 +121,7 @@ function cleanName(raw: unknown): string {
 }
 
 function scaleOf(value: unknown): ScaleType {
-  if (typeof value === 'string' && value in ESTIMATION_SCALES) return value as ScaleType;
+  if (typeof value === 'string' && Object.hasOwn(ESTIMATION_SCALES, value)) return value as ScaleType;
   throw new ApiError(400, 'Invalid scale');
 }
 
@@ -145,10 +153,14 @@ function enforceRateLimit(req: NextRequest, uid: string, action: string) {
 
 // ---------- room helpers ----------
 
+function roomFrom(snap: DocumentSnapshot): RoomDoc {
+  const room = snap.data() as RoomDoc | undefined;
+  if (!room || room.closed) throw new ApiError(404, 'Room not found');
+  return room;
+}
+
 async function loadRoom(tx: Transaction, ref: DocumentReference): Promise<RoomDoc> {
-  const snap = await tx.get(ref);
-  if (!snap.exists) throw new ApiError(404, 'Room not found');
-  return snap.data() as RoomDoc;
+  return roomFrom(await tx.get(ref));
 }
 
 const presenceRef = (room: DocumentReference) => room.collection('live').doc('presence');
@@ -175,7 +187,7 @@ function requireRoomManager(room: RoomDoc, uid: string) {
 }
 
 function requireParticipantId(room: RoomDoc, id: unknown): string {
-  if (typeof id !== 'string' || !room.participants?.[id]) throw new ApiError(404, 'Participant not found');
+  if (typeof id !== 'string' || !Object.hasOwn(room.participants ?? {}, id)) throw new ApiError(404, 'Participant not found');
   return id;
 }
 
@@ -187,6 +199,30 @@ async function revealVotes(tx: Transaction, ref: DocumentReference, room: RoomDo
     if (room.participants[d.id]) votes[d.id] = { value: d.data().value };
   });
   tx.update(ref, { votesRevealed: true, votes: room.anonymousVoting ? anonymiseVotes(votes) : votes, roundEndedAt: Date.now(), ...touch() });
+}
+
+/** Takes someone out of the room document: their name, and every vote that says it is theirs. */
+function forgetParticipant(room: RoomDoc, uid: string): Update {
+  const history = withoutVoter(room.roundHistory, uid);
+  return {
+    [`participants.${uid}`]: FieldValue.delete(),
+    [`voted.${uid}`]: FieldValue.delete(),
+    [`votes.${uid}`]: FieldValue.delete(), // revealed anonymous votes are keyed by index, so they stay
+    ...(history ? { roundHistory: history } : {}),
+  };
+}
+
+/** Call once they are out of the room, so they can't post any more. */
+async function deleteMessagesFrom(db: Firestore, ref: DocumentReference, uid: string) {
+  const theirs = ref.collection('messages').where('userId', '==', uid).select().limit(MAX_BATCH);
+  let found: number;
+  do {
+    const snap = await theirs.get();
+    found = snap.size;
+    const batch = db.batch();
+    snap.forEach((d) => batch.delete(d.ref));
+    if (found > 0) await batch.commit();
+  } while (found === MAX_BATCH);
 }
 
 async function clearAllVotes(tx: Transaction, ref: DocumentReference) {
@@ -313,8 +349,7 @@ const handlers: Record<string, Handler> = {
   async lookup(db, uid, body) {
     const ref = roomRefFor(db, body);
     const [snap, accessSnap] = await Promise.all([ref.get(), ref.collection('private').doc('access').get()]);
-    if (!snap.exists) throw new ApiError(404, 'Room not found');
-    const room = snap.data() as RoomDoc;
+    const room = roomFrom(snap);
     const access = (accessSnap.data() || {}) as AccessDoc;
     return {
       hasPassword: !!room.hasPassword,
@@ -332,8 +367,7 @@ const handlers: Record<string, Handler> = {
     const accessRef = ref.collection('private').doc('access');
 
     const [roomSnap, accessSnap] = await Promise.all([ref.get(), accessRef.get()]);
-    if (!roomSnap.exists) throw new ApiError(404, 'Room not found');
-    const room = roomSnap.data() as RoomDoc;
+    const room = roomFrom(roomSnap);
     const access = (accessSnap.data() || {}) as AccessDoc;
 
     if (!room.participants?.[uid]) {
@@ -353,9 +387,13 @@ const handlers: Record<string, Handler> = {
     await db.runTransaction(async (tx) => {
       const current = await loadRoom(tx, ref);
       if (current.participants?.[uid]) return; // already joined
-      const isEmpty = Object.keys(current.participants || {}).length === 0;
+      const count = Object.keys(current.participants || {}).length;
+      const isEmpty = count === 0;
       if (current.isLocked && !(isEmpty && access.creatorId === uid)) {
         throw new ApiError(403, 'This room is locked and not accepting new participants.', 'room_locked');
+      }
+      if (count >= MAX_PARTICIPANTS) {
+        throw new ApiError(403, `This room is full. Rooms are limited to ${MAX_PARTICIPANTS} people.`, 'room_full');
       }
       tx.update(ref, {
         [`participants.${uid}`]: { name, isHost: isEmpty, role },
@@ -374,13 +412,14 @@ const handlers: Record<string, Handler> = {
       if (!me) return false;
 
       const remaining = Object.keys(room.participants).filter((id) => id !== uid);
-      if (remaining.length === 0) return true;
+      if (remaining.length === 0) {
+        // Closed in the transaction, so nobody can join a room that is about to go. If deleting it fails
+        // part-way, it has already expired and the daily cleanup finishes the job.
+        tx.update(ref, { closed: true, participants: {}, expiresAt: Timestamp.now() });
+        return true;
+      }
 
-      const update: Update = {
-        [`participants.${uid}`]: FieldValue.delete(),
-        [`voted.${uid}`]: FieldValue.delete(),
-        ...touch(),
-      };
+      const update: Update = { ...forgetParticipant(room, uid), ...touch() };
       if (me.isHost) {
         const pool = nextHostCandidates(room, uid, await loadAway(tx, ref));
         const next = pool[randomInt(pool.length)];
@@ -393,6 +432,7 @@ const handlers: Record<string, Handler> = {
       return false;
     });
     if (roomEmpty) await db.recursiveDelete(ref);
+    else await deleteMessagesFrom(db, ref, uid);
     return { ok: true };
   },
 
@@ -407,7 +447,8 @@ const handlers: Record<string, Handler> = {
       const allowed = ESTIMATION_SCALES[room.scaleType || 'fibonacci'].values;
       if (!allowed.some((v) => v === value)) throw new ApiError(400, 'Invalid vote for this scale');
       tx.set(ref.collection('votes').doc(uid), { value });
-      tx.update(ref, { [`voted.${uid}`]: true, ...touch() });
+      // Changing a vote shows nobody anything new, so don't resend the room to everyone
+      if (!room.voted?.[uid]) tx.update(ref, { [`voted.${uid}`]: true, ...touch() });
     });
     return { ok: true };
   },
@@ -600,22 +641,20 @@ const handlers: Record<string, Handler> = {
 
   async kick(db, uid, body) {
     const ref = roomRefFor(db, body);
-    await db.runTransaction(async (tx) => {
+    const targetId = await db.runTransaction(async (tx) => {
       const room = await loadRoom(tx, ref);
       const me = requireRoomManager(room, uid);
       const target = requireParticipantId(room, body.targetId);
       if (target === uid) throw new ApiError(400, 'Use Leave to remove yourself');
       if (!canRemove(me, room.participants[target])) throw new ApiError(403, 'Co-hosts cannot remove the host or another co-host');
-      tx.update(ref, {
-        [`participants.${target}`]: FieldValue.delete(),
-        [`voted.${target}`]: FieldValue.delete(),
-        ...touch(),
-      });
+      tx.update(ref, { ...forgetParticipant(room, target), ...touch() });
       tx.delete(ref.collection('votes').doc(target));
       tx.set(presenceRef(ref), { [target]: FieldValue.delete() }, { merge: true });
       // Removed participants can't simply rejoin (the list lives in the server-only access doc)
       tx.set(ref.collection('private').doc('access'), { banned: FieldValue.arrayUnion(target) }, { merge: true });
+      return target;
     });
+    await deleteMessagesFrom(db, ref, targetId);
     return { ok: true };
   },
 
@@ -677,7 +716,7 @@ const handlers: Record<string, Handler> = {
 
   async settings(db, uid, body) {
     const ref = roomRefFor(db, body);
-    const patch = (body.patch || {}) as Body;
+    const patch = asObject(body.patch, 'Invalid patch');
     const allowed = ['autoReveal', 'anonymousVoting', 'showTooltips', 'confettiEnabled', 'isLocked'];
     const update: Record<string, boolean> = {};
     for (const key of allowed) {
@@ -780,7 +819,7 @@ const tooManyAttempts = (retryAfterSec?: number) =>
 export async function POST(req: NextRequest) {
   try {
     const uid = await authenticate(req);
-    const body = (await req.json()) as Body;
+    const body = asObject(await req.json().catch(() => null), 'Invalid request');
     const handler = typeof body.action === 'string' && Object.hasOwn(handlers, body.action) ? handlers[body.action] : null;
     if (!handler) throw new ApiError(400, 'Unknown action');
     enforceRateLimit(req, uid, body.action as string);
