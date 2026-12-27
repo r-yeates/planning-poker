@@ -20,7 +20,6 @@
     "canvas-confetti": "^1.9.3",
     "firebase": "^11.9.1",
     "firebase-admin": "^13.8.0",
-    "lint": "^1.2.2",
     "next": "^16.5.3",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
