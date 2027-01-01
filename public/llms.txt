@@ -1,0 +1,32 @@
+# Sprintro
+
+> Sprintro is a free, browser-based planning poker (scrum poker) tool for agile teams. People join a shared room, vote on story points privately, and reveal the votes together. No account or signup is needed.
+
+How a session works:
+
+1. The host enters a name on the home page, optionally picks a template or sets a password, and creates a room.
+2. Teammates join with the invite link or the 6-character room code. They can join as voters or as spectators.
+3. Everyone picks a card. Votes stay hidden until they are revealed, and then vote statistics are shown.
+
+Features:
+
+- Estimation scales: Fibonacci, modified Fibonacci, T-shirt sizes and powers of two. Each includes a "?" (unsure) and a "☕" (break) card.
+- Anonymous voting, which hides who cast each vote
+- Optional auto-reveal when everyone has voted
+- Tickets entered as a title or a Jira, GitHub or Linear link, plus a backlog of up to 200 pasted tickets
+- Co-hosts, room locking, password-protected rooms and room chat
+
+Privacy:
+
+- A room and its data are deleted when the last participant leaves, or automatically after 3 days without activity.
+- There are no advertising or tracking cookies. Page views are counted with cookieless Vercel Web Analytics, which never receives room codes, votes, tickets or chat messages.
+
+Notes for agents:
+
+- Creating or joining a room requires JavaScript. There is no public API.
+- Room pages (`/room/{code}`) are private, temporary sessions and are not meant to be indexed or cited.
+
+## Pages
+
+- [Home](https://sprintro.dev/): Create a planning poker room or join one with a code or invite link
+- [Privacy Policy and Terms of Service](https://sprintro.dev/legal): What data is processed, how long it is kept, who receives it, and the terms of use
